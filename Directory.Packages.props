@@ -11,6 +11,7 @@
   <ItemGroup Label="Xperience">
     <PackageVersion Include="Kentico.Xperience.Admin" Version="31.11.0" />
     <PackageVersion Include="Kentico.Xperience.WebApp" Version="31.11.0" />
+    <PackageVersion Include="Kentico.Xperience.AzureStorage" Version="31.11.0" />
   </ItemGroup>
   <ItemGroup Label="Aspire">
     <PackageVersion Include="Aspire.Hosting.AppHost" Version="17.0.0" />
@@ -19,7 +20,12 @@
     <PackageVersion Include="Aspire.Hosting.SqlServer" Version="17.0.0" />
     <PackageVersion Include="CommunityToolkit.Aspire.Hosting.MailPit" Version="17.0.0" />
   </ItemGroup>
+  <ItemGroup Label="Azure">
+    <!-- Storage account view. Keep at or above the version Kentico.Xperience.AzureStorage depends on. -->
+    <PackageVersion Include="Azure.Storage.Blobs" Version="12.30.1" />
+  </ItemGroup>
   <ItemGroup Label="Tests">
+    <PackageVersion Include="NSubstitute" Version="6.2.0" />
     <PackageVersion Include="coverlet.collector" Version="10.1.1" />
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />
     <PackageVersion Include="NUnit" Version="5.0.0" />

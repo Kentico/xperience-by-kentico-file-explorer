@@ -1,3 +1,322 @@
 # Usage Guide
 
----The *Usage-Guide.md* file contains full information required to install, set up, and use the library. Organize the file into multiple sections using Markdown headings. If the materials are extensive, separate them into multiple files, with *Usage-Guide.md* acting as an overview with links.---
+File Explorer (Labs) is an administration app that shows the current environment's files as a searchable tree with
+file and folder attributes (including the `IStoragePathRegistry` registered path and path type for registered roots),
+a content viewer (text and images), file download, single-file delete (off by default), loaded assembly versions, and
+a **Storage account** view of every Azure Blob container and the blobs the tree can't show (see
+[Storage account](#storage-account-azure-blob)). Delete is the only write; everything else is read-only.
+
+Administration: **Development > File Explorer (Labs)** (`/admin/file-explorer-labs`).
+
+## Installation
+
+1. Add the package:
+
+   ```powershell
+   dotnet add package Kentico.Xperience.Labs.FileExplorer.Admin
+   ```
+
+2. The package registers its services, options and admin UI itself (an `AdminModule`); no setup code is needed.
+   Configure it with the `FileExplorer` configuration section (see [Configuration](#configuration)).
+3. The download endpoint is an attribute-routed controller: the host must map controllers (`app.MapControllers()`, or
+   any `MapControllerRoute` call).
+4. Grant roles the File Explorer (Labs) application permissions they need (see [Permissions](#permissions)).
+
+## Permissions
+
+| Permission | Grants |
+| --- | --- |
+| **View** | Tree, attributes, search, folder size, assemblies, contents of regular files (viewing not audited), and download of regular files (audited). |
+| **View sensitive contents** (`ViewSensitiveContents`) | Contents and download of sensitive files (`SensitivePaths`); needs **View** too. Checked by the server on every read, not only in the UI. Every sensitive view is audited. |
+| **Delete files** (`DeleteFiles`) | Delete one file at a time; needs **View** too, and **View sensitive contents** for sensitive files. Only when `Delete:Enabled` is on. Every delete is audited. |
+| **Browse storage account** (`BrowseStorageAccount`) | The **Storage account** tab: every container and blob of the Azure storage account, including blobs outside the mapped roots. Needs **View** too. Viewing, downloading and deleting those blobs need the same permissions as files (above). Checked by the server on every storage command. |
+
+Administrators have all four implicitly; other roles need them granted on the
+app. Every check runs on the server (page command attribute + service), not
+only in the UI.
+
+## Configuration
+
+```json
+"FileExplorer": {
+  "Enabled": true,
+  "Roots": { "Remove": ["MappedPaths"], "Add": ["~/assets/media"] },
+  "HiddenPaths": { "Add": ["App_Data/Private"], "Remove": ["*.key"] },
+  "SensitivePaths": { "Add": ["^App_Data/Exports/"], "Remove": ["(^|/)web\\.config$"] },
+  "DeleteDisabledPaths": { "Add": ["*.lic", "App_Data/Locked"], "Remove": ["*.pdb"] },
+  "Delete": { "Enabled": true },
+  "Download": { "MaxBytes": 104857600 },
+  "Search": { "MaxResults": 200, "MaxDepth": 12, "MaxEntriesScanned": 50000, "TimeoutSeconds": 20, "MaxPatternLength": 128, "PageSize": 200, "MaxFolderEntries": 20000 },
+  "Content": { "MaxTextBytes": 1048576, "MaxTextLines": 5000, "MaxImageBytes": 5242880 },
+  "Audit": { "BatchInterval": "00:05:00", "MaxBatchSize": 100, "WriteToEventLog": false }
+}
+```
+
+`Replace` replaces a whole list. Root tokens: `ContentRoot`, `WebRoot`,
+`MappedPaths` (all registered paths), or a registered path. Hidden
+entry without `/` = any file/folder name (`*`, `?`); with `/` = root-relative
+path and below. Sensitive entries are .NET regular expressions (case-insensitive)
+on the root-relative path with `/` separators; `Remove` takes the pattern text. Leave `Audit:BatchInterval` out for per-view events (the
+default); the example turns batching on.
+
+
+### Nested roots and mounts
+
+Some roots sit inside another root (the web root and most registered paths
+inside the content root). The hidden, sensitive and delete-disabled lists match
+the root-relative path **and** the path from every enclosing root, so
+`App_Data/CMSTemp/x` is matched as `x` in the CMSTemp root and as
+`App_Data/CMSTemp/x` from the content root. A root inside a hidden folder is not
+offered at all. From the outer root, a mount shows as a link; contents,
+download and delete at or below it are refused there (open it from its own root,
+so its provider, such as blob storage, is used).
+
+Limitation: on Windows, 8.3 short names (`PROGRA~1`) are rejected outright
+rather than expanded, so a real folder named like that can't be opened.
+
+### Hidden vs sensitive
+
+- **Hidden** (`HiddenPaths`): never listed, never scanned, reported as not found.
+- **Sensitive** (`SensitivePaths`): listed with attributes; contents need **View
+  sensitive contents**, and only these views are audited. The attributes panel
+  shows the matching pattern. Sensitive files don't open on selection: the
+  **View sensitive contents** button opens them, so a stray click is not an
+  audited view. Defaults (`FileExplorerDefaults.SensitivePaths`) cover
+  `appsettings*.json`, `web.config`, `secrets.json`, `.env`, `.env.*`, `.pfx`,
+  `.p12`, `.pem`, `.key`, `.snk`, `.pubxml(.user)`, `.publishsettings`. Some are
+  hidden by default too; they stay sensitive if a host un-hides them. An invalid
+  pattern (or a match timeout) counts as a match, so a typo never lets a file
+  through unaudited.
+
+### Content viewer
+
+Opens when a viewable file is selected (tree or search result): a supported
+kind and not sensitive. Sensitive files open from the **View sensitive
+contents** button, which is disabled without that permission. It takes the search column
+(search stays mounted, so its results survive), so the attributes panel keeps
+its width. Selecting a folder or a non-viewable file closes it.
+
+| Kind | Extensions | Shown as |
+| --- | --- | --- |
+| Text | `.json .cs .cshtml .razor .js .ts .css .xml .config .md .txt .log .csv .yml .yaml .html` | Text with line numbers; syntax highlighting where microlighter has a grammar (Razor, XML, `.config` use its HTML grammar; `.txt .log .csv` stay plain). |
+| Image | `.png .jpg .jpeg .gif .svg .webp` | `<img>` with a `data:` URL. SVG is never inserted as markup, so its scripts never run. |
+| Other | everything else | Metadata only. |
+
+Reads go through `IFileExplorerService.ReadContent`: path guard (root,
+hidden list, links), sensitive list (permission), then limits. Same for `System.IO` and
+`CMS.IO` (blob) roots. Text is decoded as UTF-8 (UTF-8 / UTF-16 BOMs detected);
+a NUL byte in the first 8 KB means binary (not shown). Text over
+`MaxTextBytes` or `MaxTextLines` is truncated (the viewer says so); images over
+`MaxImageBytes` are not previewed. Errors are fixed messages, never exception
+text.
+
+Highlighting uses the CSS Custom Highlight API: the file text is rendered by
+React as one escaped text node and microlighter only adds highlight ranges.
+Browsers without the API (and text over 300,000 chars) show plain text.
+
+### Download
+
+The **Download** button (files only, not links) runs the `PrepareDownload`
+page command: View (and View sensitive contents for sensitive files), path
+guard, hidden list, mount and size are checked, and a one-time ticket is
+issued (256-bit, bound to the user, 60 s, at most 20 per user / 10,000 in
+all). The browser then gets
+`/kentico-labs/file-explorer/download?t=<ticket>` from
+`FileExplorerDownloadController` (`[Authorize]` with the admin application and
+external schemes). It redeems the ticket (gone after one try), re-runs every
+check (permissions are taken from the ticket, captured from the admin page
+context), audits, and streams the file as `application/octet-stream`
+(`Content-Disposition: attachment`, `no-store`, `nosniff`, sandbox CSP), no
+range requests. Files over `Download:MaxBytes` (default 100 MB, 1 KB–2 GB) are
+refused; a file that grows past it while streaming is cut off. Errors are fixed
+plain-text messages, never exception text. Works for `System.IO` and `CMS.IO`
+(blob) roots.
+
+Why a ticket instead of a direct controller check: `IUIPermissionEvaluator`
+only evaluates in the current admin application (resolved for UI pages and
+page commands), and the public API has no way to evaluate an application
+permission from a plain controller (`RequiresAppPermissionAttribute` is
+internal). The page command checks with the admin's own rules and the ticket
+carries the result. Tickets live in memory on one instance: with more than one
+instance and no sticky sessions, a download can fail (ticket not found) and
+the user retries.
+
+### Delete
+
+Single files only: no folders, no bulk. The **Delete** button opens a confirm
+dialog; after a delete the parent folder is selected and reloaded. Off unless
+`Delete:Enabled = true` (kill switch, default off: the package must never
+write unless a host opts in). Checks, in order: switch, **Delete files**,
+path guard (hidden = not found), mount, delete-disabled list, sensitive list
+(needs **View sensitive contents** too), then the entry is re-read and must be
+a file and not a link.
+
+`DeleteDisabledPaths` uses the hidden-list syntax (name wildcards, or a
+root-relative path with `/` or `\`, any case). Matching files can never be
+deleted, by anyone. The attributes panel shows the matching entry. Defaults
+(`FileExplorerDefaults.DeleteDisabledPaths`): `*.dll *.pdb *.exe *.so *.dylib
+*.deps.json *.runtimeconfig.json *.staticwebassets.*.json appsettings*.json
+web.config CIRepository`. An invalid entry (`..`, `:`, `|`, control chars,
+empty segments, trailing dot/space, short-name shapes) or a match timeout blocks
+**every** delete, and the panel shows the bad entry.
+
+The defaults are a proposal; a host replaces them in appsettings:
+
+```json
+"FileExplorer": { "DeleteDisabledPaths": { "Replace": ["*.dll", "*.pdb", "appsettings*.json", "App_Data/Locked"] } }
+```
+
+`Add` / `Remove` adjust the defaults instead.
+
+Why a kill switch on top of the permission and the list: the package is
+installed into hosts that may grant broad admin roles; delete is its only
+write, so it stays off until the host opts in by config (for example on in
+development and test environments, off in production). Turning it off needs no role change and works during an
+incident.
+
+Known race: the checks and the delete are separate file system calls, so a
+file swapped for a link between them could be followed. It needs write
+access to the folder, which already allows the same harm.
+
+### Storage account (Azure Blob)
+
+Answers: are there blobs in the storage account that the tree can't show,
+because no registered path maps them any more, or because code wrote them with
+the Azure SDK directly (e.g. a dead-letter container)? The **Storage account** tab (needs **Browse storage account**):
+
+Same layout as the Files tab: a tree (account → containers → folders → blobs; folders load by scanning), the scan results (or the viewer) in middle, attributes and actions on the right.
+. Lists every container in the account, flags containers no registered path
+   uses ("Unused by mappings") and mapped containers that don't exist yet, and
+   shows each registered path's container + blob prefix.
+2. Scans one container (or a prefix in it): totals of mapped and unmapped
+   blobs (count, bytes), the next folder level grouped (unmapped / mapped count
+   and size, drill down by clicking), and the unmapped blobs at this level.
+   Mapped blobs are only counted: they are in the Files tab.
+3. Unmapped blobs: attributes, **View contents**, **Download**, **Delete**.
+
+Account: `Kentico.Xperience.AzureStorage`'s `AccountInfo.CurrentAccount` (the
+Xperience settings `CMSAzureAccountName`, `CMSAzureSharedKey`,
+`CMSAzureBlobEndPoint`), shared key credential. Without an account name and key
+(for example, local development) the tab says so and no
+command touches storage. Hosts that use `AddAzureStorageCredential` (token auth,
+no shared key) show the same message.
+
+#### Mapped or unmapped
+
+Rule from decompiling `Kentico.Xperience.AzureStorage` and
+`Kentico.Xperience.Cloud` 31.11:
+
+- `AddXperienceCloudStoragePathMapping` maps every `SharedPersistent`
+  registration (cloud environments only) with
+  `StorageHelper.MapStoragePath(path, AzureStorageProvider.Create(container))`.
+  The container is `CloudStoragePathMappingOptions.ContainerName` (default
+  `default`) or the per-path `ConfigureContainerForPath` override; it becomes the
+  provider's `CustomRootPath`. `SharedTemp` paths get a local file system
+  provider; `LocalOnly` paths are not mapped (the parent's provider applies).
+- For a path, CMS.IO uses the provider of the longest mapped path. The Azure
+  provider reads container `CustomRootPath` (lower case; without one:
+  `CMSAzureRootContainer`, else `cmsroot` if it exists, else `cmsstorage`) and
+  blob name `Directory.GetBlobPathFromPath(path)`: the path lower-cased, relative
+  to the application root, `/` separators, trimmed of `/`. So
+  `~/assets/media/a.png` is container `default`, blob `assets/media/a.png`.
+
+The view takes each registration's full path from CMS.IO (`PathRegistration.MappedPath`:
+`~/`, relative and absolute registrations resolved against the application root;.g. content item assets register the relative path `assets\contentitems`), its container (from `StorageHelper.GetStorageProvider`) and prefix (from
+`GetBlobPathFromPath`), then
+classifies a blob by the longest registered prefix covering its lower-cased name:
+
+| Reason | Meaning |
+| --- | --- |
+| `mapped` | That prefix's container is this container and the name is one CMS.IO builds. In the Files tab. |
+| `unusedContainer` | No registered path uses this container. |
+| `noMapping` | The container is used, but no registered prefix covers the blob. |
+| `shadowed` | A registered prefix in this container covers it, but a longer registered path is served elsewhere (another container, local disk), so CMS.IO never reads it. |
+| `notAddressable` | Under a mapped prefix, but CMS.IO can't build the name (upper case, `\`, empty, `.` or `..` segments). |
+
+Limits: paths mapped with `StorageHelper.MapStoragePath` without an
+`IStoragePathRegistry` registration are unknown, so their blobs count as
+unmapped. Mapped means "registered", even when the host removed that root from
+the tree with `Roots`.
+
+#### Lists, limits, actions
+
+- **Lists** (`HiddenPaths`, `SensitivePaths`, `DeleteDisabledPaths`) are
+  matched against two paths, a match in either counts: the blob name as a
+  content-root-relative path (that is the path CMS.IO maps to it, so
+  `App_Data/...`, `appsettings*.json` mean the same as in the tree), and
+  `container/blob name` (so an entry can name a container, e.g.
+  `"^support-dead-letters/"` or `"support-messages/raw"`). `\` counts as a
+  separator and empty segments are dropped. Hidden blobs are not listed, only
+  counted ("N hidden"), and are reported as not found.
+- **Scans** use the search limits (`Search:MaxEntriesScanned`,
+  `Search:TimeoutSeconds`) per request, one SDK page (`GetBlobsAsync().AsPages`,
+  ≤ 5,000) at a time, and stop on a page boundary. A stopped scan returns the
+  SDK continuation token; **Continue scan** resumes from it and adds to the
+  totals. At most 1,000 folder groups and `Search:PageSize` blobs per level are
+  returned (the rest are counted). Only current blobs are listed: no
+  snapshots, versions or soft-deleted blobs.
+- **Actions** run only on unmapped blobs (a mapped blob is refused: open it
+  from the Files tab, where that root's rules apply). Same checks and order as
+  files: View contents (sensitive needs **View sensitive contents**, audited),
+  Download (one-time ticket that carries the container; the controller repeats
+  every check; `Download:MaxBytes`), Delete (`Delete:Enabled`, **Delete files**,
+  delete-disabled list, sensitive). Reads and deletes are conditional on the
+  ETag read by the checks, so a blob replaced in between is refused ("changed").
+  Delete never deletes snapshots: a blob with snapshots fails. With soft delete
+  or versioning on the account, Azure keeps a recoverable copy.
+- **Addresses**: single-blob commands refuse names with `\`, empty, `.` or
+  `..` segments, or a leading/trailing `/` (the SDK builds a URI, which would
+  collapse them into another blob, even in another container), and check that
+  the SDK client addresses exactly the checked container and name. Such blobs
+  are listed by scans but can't be opened here.
+- **Fail closed**: if any registered path's full path or provider can't be
+  resolved, its blobs may look unmapped, so deletes are refused until it
+  resolves (view and download still apply the lists). The account overview
+  lists unresolved paths and says blob delete is off.
+- **Read-only** apart from that delete: no container is created (no
+  `CreateIfNotExists`), only listing, `GetProperties`, `Exists` (to pick
+  `cmsroot` / `cmsstorage`) and reads.
+- Errors are fixed messages; storage exceptions are only logged.
+
+
+## Audit
+
+Viewing a sensitive file's contents, downloading any file and deleting any file
+raise events; viewing regular files, tree browsing, details and search raise
+none. Like `AfterExportStatsEvent` in Kentico Simple Stats: handlers implement
+`IAsyncEventHandler<TEvent>` (`CMS.Base`), are registered with
+`services.AddEventHandler<TEvent, THandler>()`, can't change or cancel the
+view, and a handler exception is logged (never breaks the view). Each handler
+runs even if an earlier one fails. Handlers get `CancellationToken.None`, so an
+aborted request does not drop the audit.
+
+| `Audit:BatchInterval` | Event | Data |
+| --- | --- | --- |
+| empty (default) | `FileContentViewedEvent` per view or download | `FileContentView`: `UserID`, `UserName`, `RootId`, `Path`, `ViewedUtc`, `Kind`, `BytesReturned`, `Truncated`, `Action` (`view` / `download`), `Sensitive`, `Container` |
+| e.g. `"00:05:00"` | `FileContentViewsBatchedEvent` per user per interval (views only) | `FileContentViewBatch`: `UserID`, `UserName`, `Views`, `FlushReason` (`interval` / `size` / `shutdown` / `overflow`), `FirstViewUtc`, `LastViewUtc` |
+| any | `FileDeletedEvent` per delete | `FileDeletion`: `UserID`, `UserName`, `RootId`, `Path`, `DeletedUtc`, `Size`, `Sensitive`, `Container` |
+
+Downloads and deletes are never batched. For a download, `BytesReturned` is the
+file size when it was opened (a client can abort the stream early). Refused
+deletes and refused sensitive downloads are logged (warning) by the service.
+
+Storage account blobs: `RootId` is `storage-account`, `Container` is the
+container and `Path` the blob name as stored (`Container` is null for tree
+files). The event log entry shows `storage-account:container/blob-name`.
+
+Batching: views are buffered in memory per user. A batch is raised when its
+first view is one interval old (checked every interval / 4, 1–30 s), when the
+user's buffer reaches `MaxBatchSize`, when more than 1,000 users have buffers
+(all raised), and on app shutdown (hosted service `StopAsync`). Turning
+batching off raises leftover buffers on the next tick. Trade-offs:
+
+- A crash (or a killed process) loses buffered views.
+- Each scaled-out instance batches its own views separately.
+- Handlers see views up to one interval (+ tick) late.
+
+Built-in handler `FileExplorerEventLogAuditHandler` (always registered, off by
+default): with `Audit:WriteToEventLog = true` it writes one event log entry
+(source `FileExplorer`, user set) per event: `VIEW_CONTENT`, `DOWNLOAD_FILE`,
+`VIEW_CONTENT_BATCH` (first 200 views listed) as information, `DELETE_FILE` as
+a warning.
+

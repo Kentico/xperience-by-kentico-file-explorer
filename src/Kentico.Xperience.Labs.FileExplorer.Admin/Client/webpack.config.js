@@ -75,6 +75,11 @@ function buildConfig(baseConfig, opts, argv, certPaths) {
           exclude: [/node_modules/],
           loader: "babel-loader",
         },
+        // Component stylesheets (plain CSS) are injected at runtime, so the bundle stays a single file
+        {
+          test: /\.css$/i,
+          use: ["style-loader", "css-loader"],
+        },
       ],
     },
     output: {

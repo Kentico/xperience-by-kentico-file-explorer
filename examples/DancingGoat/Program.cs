@@ -82,6 +82,7 @@ if (builder.Environment.IsDevelopment())
 
 builder.AddDancingGoatLocalEnvironment();
 builder.AddDancingGoatManagementApi();
+builder.AddDancingGoatFileExplorerE2E();
 
 var app = builder.Build();
 
@@ -104,6 +105,8 @@ app.UseAuthorization();
 app.UseStatusCodePagesWithReExecute("/error/{0}");
 
 app.Kentico().MapRoutes();
+
+app.MapDancingGoatFileExplorerE2E();
 
 app.MapControllerRoute(
    name: "error",

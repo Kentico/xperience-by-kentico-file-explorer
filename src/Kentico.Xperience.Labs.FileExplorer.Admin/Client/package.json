@@ -19,6 +19,7 @@
   "dependencies": {
     "@kentico/xperience-admin-base": "31.11.0",
     "@kentico/xperience-admin-components": "31.11.0",
+    "microlighter": "2.2.0",
     "react": "18.3.1",
     "react-dom": "18.3.1"
   },
@@ -33,10 +34,12 @@
     "@types/react": "18.3.31",
     "@types/react-dom": "18.3.7",
     "babel-loader": "10.1.1",
+    "css-loader": "7.1.5",
     "eslint": "10.16.0",
     "eslint-plugin-react-hooks": "7.1.1",
     "globals": "17.14.0",
     "prettier": "3.10.1",
+    "style-loader": "4.0.0",
     "typescript": "6.0.3",
     "typescript-eslint": "8.74.0",
     "webpack": "5.113.0",

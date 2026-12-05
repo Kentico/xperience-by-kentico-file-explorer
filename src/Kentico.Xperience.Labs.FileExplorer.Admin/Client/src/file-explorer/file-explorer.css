@@ -1,0 +1,527 @@
+/*
+ * File Explorer (Labs). Admin design tokens with fallbacks so the styles work without the host's token sheet.
+ */
+:where(.file-explorer) {
+  --fe-space-xs: var(--spacing-xs, 4px);
+  --fe-space-s: var(--spacing-s, 8px);
+  --fe-space-m: var(--spacing-m, 16px);
+  --fe-space-l: var(--spacing-l, 24px);
+  --fe-radius: var(--radius-m, 8px);
+  --fe-border: var(--color-border-low-emphasis, #dfdfdf);
+  --fe-muted: var(--color-text-low-emphasis, #6f6f6f);
+  --fe-text: var(--color-text-default-on-light, #151515);
+  --fe-surface: var(--color-paper-background, #fff);
+  --fe-subtle: var(--color-background-subtle, #f5f5f5);
+  --fe-accent: var(--color-product, #7f09b7);
+  --fe-error: #b3261e;
+  --fe-font-xs: var(--font-size-xs, 12px);
+  --fe-font-s: var(--font-size-s, 14px);
+  --fe-tree-width: 500px;
+  --fe-details-width: 340px;
+  --fe-body-height: max(480px, calc(100vh - 240px));
+
+  display: flex;
+  flex-direction: column;
+  gap: var(--fe-space-m);
+  padding: var(--fe-space-l);
+  font-family: var(--font-family-default, inherit);
+  font-size: var(--fe-font-s);
+  color: var(--fe-text);
+}
+
+:where(.file-explorer__header) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--fe-space-s);
+}
+
+:where(.file-explorer__tabs, .file-explorer__actions) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--fe-space-s);
+}
+
+/* Three columns, always side by side: tree | search + results | attributes. */
+:where(.file-explorer__files) {
+  --fe-tree-col: clamp(280px, 35%, var(--fe-tree-width));
+  display: grid;
+  grid-template-columns:
+    var(--fe-tree-col) minmax(0, 1fr)
+    clamp(240px, 24%, var(--fe-details-width));
+  gap: var(--fe-space-m);
+  align-items: stretch;
+  height: var(--fe-body-height);
+  min-width: 0;
+}
+
+:where(.file-explorer__files--tree-collapsed) {
+  --fe-tree-col: 48px;
+}
+
+:where(.file-explorer__panel) {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fe-space-s);
+  padding: var(--fe-space-m);
+  border: 1px solid var(--fe-border);
+  border-radius: var(--fe-radius);
+  background: var(--fe-surface);
+  min-width: 0;
+}
+
+:where(.file-explorer__files > .file-explorer__panel) {
+  min-height: 0;
+  overflow: hidden;
+}
+
+:where(.file-explorer__files--tree-collapsed .file-explorer__tree-panel) {
+  padding: var(--fe-space-s) var(--fe-space-xs);
+  align-items: center;
+}
+
+:where(.file-explorer__files--tree-collapsed .file-explorer__tree-only) {
+  display: none;
+}
+
+:where(.file-explorer__tree) {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: auto;
+  overflow-y: auto;
+  /* Room for the focus outline of tree items. */
+  padding: 3px;
+}
+
+:where(.file-explorer__tree[hidden]) {
+  display: none;
+}
+
+:where(.file-explorer__details) {
+  overflow-y: auto;
+}
+
+/* Results scroll inside the search panel; the admin page never does. */
+:where(.file-explorer__results) {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fe-space-xs);
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: 100%;
+  overflow-y: auto;
+}
+
+:where(.file-explorer__panel-header) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--fe-space-s);
+}
+
+:where(.file-explorer__title) {
+  margin: 0;
+  font-size: var(--font-size-m, 16px);
+  font-weight: var(--font-weight-semibold, 600);
+  overflow-wrap: anywhere;
+}
+
+:where(.file-explorer__node) {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--fe-space-xs);
+  min-width: 0;
+}
+
+:where(.file-explorer__node--message) {
+  color: var(--fe-muted);
+  font-style: italic;
+}
+
+:where(.file-explorer__node--action) {
+  color: var(--fe-accent);
+}
+
+:where(.file-explorer__badge) {
+  display: inline-block;
+  padding: 0 var(--fe-space-xs);
+  border-radius: var(--fe-radius);
+  background: var(--fe-subtle);
+  color: var(--fe-muted);
+  font-size: var(--fe-font-xs);
+  white-space: nowrap;
+}
+
+:where(.file-explorer__meta, .file-explorer__muted) {
+  margin: 0;
+  color: var(--fe-muted);
+  font-size: var(--fe-font-xs);
+}
+
+:where(.file-explorer__error) {
+  margin: 0;
+  color: var(--fe-error);
+}
+
+:where(.file-explorer__attributes) {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--fe-space-xs) var(--fe-space-m);
+  margin: 0;
+}
+
+:where(.file-explorer__attributes dt) {
+  color: var(--fe-muted);
+}
+
+:where(.file-explorer__attributes dd) {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+:where(.file-explorer__notes) {
+  margin: 0;
+  padding-left: var(--fe-space-m);
+  color: var(--fe-muted);
+  font-size: var(--fe-font-xs);
+}
+
+:where(.file-explorer__scope) {
+  display: flex;
+  align-items: center;
+  gap: var(--fe-space-s);
+  min-width: 0;
+}
+
+:where(.file-explorer__search-form) {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fe-space-s);
+}
+
+:where(.file-explorer__search-row) {
+  display: flex;
+  gap: var(--fe-space-s);
+  align-items: flex-end;
+}
+
+:where(.file-explorer__search-filters) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--fe-space-s) var(--fe-space-m);
+  align-items: end;
+}
+
+:where(.file-explorer__scan-notes) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--fe-space-xs) var(--fe-space-s);
+  color: var(--fe-muted);
+  font-size: var(--fe-font-xs);
+}
+
+:where(.file-explorer__table) {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fe-font-s);
+}
+
+:where(.file-explorer__table th, .file-explorer__table td) {
+  padding: var(--fe-space-xs) var(--fe-space-s);
+  border-bottom: 1px solid var(--fe-border);
+  text-align: left;
+  vertical-align: top;
+}
+
+:where(.file-explorer__table th) {
+  color: var(--fe-muted);
+  font-weight: var(--font-weight-semibold, 600);
+}
+
+:where(.file-explorer__path-cell) {
+  overflow-wrap: anywhere;
+  color: var(--fe-muted);
+}
+
+:where(.file-explorer__link-button) {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--fe-accent);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+:where(
+  .file-explorer__link-button:hover,
+  .file-explorer__link-button:focus-visible
+) {
+  text-decoration: underline;
+}
+
+:where(.file-explorer__version) {
+  margin: 0;
+}
+
+:where(.file-explorer__nowrap) {
+  white-space: nowrap;
+}
+
+:where(.file-explorer__grow) {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+:where(.file-explorer__filter) {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+
+:where(.file-explorer__filter--narrow) {
+  flex: 0 1 100px;
+}
+
+:where(.file-explorer__ellipsis) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+/* Labels keep their full length; the tree scrolls horizontally instead (deep paths stay readable). */
+:where(.file-explorer__tree > *) {
+  width: max-content;
+  min-width: 100%;
+}
+
+:where(.file-explorer__node, .file-explorer__label, .file-explorer__label > *) {
+  white-space: nowrap;
+}
+
+:where(.file-explorer__badge) {
+  flex: 0 0 auto;
+}
+
+/* Room on the right of the label/badge inside the selected-row highlight. */
+:where(.file-explorer__node) {
+  padding-right: var(--fe-space-s);
+}
+
+:where(.file-explorer__subsection) {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fe-space-xs);
+  margin-top: var(--fe-space-s);
+  padding-top: var(--fe-space-s);
+  border-top: 1px solid var(--fe-border);
+}
+
+:where(.file-explorer__subtitle) {
+  margin: 0;
+  font-size: var(--fe-font-s);
+  font-weight: var(--font-weight-semibold, 600);
+}
+
+:where(.file-explorer__name-cell) {
+  overflow-wrap: anywhere;
+}
+
+:where(.file-explorer__path-cell code) {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+:where(.file-explorer__search-form) {
+  flex: 0 0 auto;
+}
+
+:where(.file-explorer__search-options) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--fe-space-s);
+}
+
+:where(.file-explorer__search-filters[hidden]) {
+  display: none;
+}
+
+:where(.file-explorer__filter--date) {
+  flex: 1 1 220px;
+}
+
+:where(.file-explorer__name-cell .file-explorer__path-cell) {
+  font-size: var(--fe-font-xs);
+}
+
+:where(.file-explorer__tree-panel .file-explorer__title) {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+:where(.file-explorer__details .file-explorer__actions) {
+  margin-top: var(--fe-space-m);
+}
+
+/* Assemblies: same fixed-height panel as search; filter bar fixed, table scrolls. */
+:where(.file-explorer__assemblies) {
+  height: var(--fe-body-height);
+  min-height: 0;
+  overflow: hidden;
+}
+
+:where(.file-explorer__assemblies > :not(.file-explorer__results)) {
+  flex: 0 0 auto;
+}
+
+/* Search stays mounted (hidden) while the viewer uses its column. */
+:where(.file-explorer__panel[hidden]) {
+  display: none;
+}
+
+:where(.file-explorer__warning) {
+  margin: 0;
+  padding: var(--fe-space-xs) var(--fe-space-s);
+  border-radius: var(--fe-radius);
+  background: var(--color-warning-background, #fff4d6);
+  font-size: var(--fe-font-xs);
+}
+
+/* Content viewer: header and notes fixed, code / image scroll inside the panel. */
+:where(
+  .file-explorer__viewer > :not(.file-explorer__code, .file-explorer__image)
+) {
+  flex: 0 0 auto;
+}
+
+:where(.file-explorer__code, .file-explorer__image) {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  border: 1px solid var(--fe-border);
+  border-radius: var(--fe-radius);
+  background: var(--fe-subtle);
+}
+
+:where(.file-explorer__code) {
+  display: flex;
+  align-items: flex-start;
+}
+
+:where(.file-explorer__code pre) {
+  margin: 0;
+  padding: var(--fe-space-s);
+  font-family: var(--font-family-monospace, ui-monospace, Consolas, monospace);
+  font-size: var(--fe-font-xs);
+  line-height: 1.5;
+  white-space: pre;
+  tab-size: 4;
+}
+
+:where(.file-explorer__code-gutter) {
+  position: sticky;
+  left: 0;
+  flex: 0 0 auto;
+  min-height: 100%;
+  border-right: 1px solid var(--fe-border);
+  background: var(--fe-subtle);
+  color: var(--fe-muted);
+  text-align: right;
+  user-select: none;
+}
+
+:where(.file-explorer__code-body) {
+  flex: 1 0 auto;
+}
+
+:where(.file-explorer__image) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--fe-space-m);
+  /* Checkerboard so transparent images stay visible. */
+  background-image: conic-gradient(#eee 25%, #fff 0 50%, #eee 0 75%, #fff 0);
+  background-size: 16px 16px;
+}
+
+:where(.file-explorer__image img) {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+/* Syntax colors for microlighter (CSS Custom Highlight API). Scoped to the viewer's code element. */
+.file-explorer__code-body code::highlight(comment),
+.file-explorer__code-body code::highlight(quote) {
+  color: #6e7781;
+}
+
+.file-explorer__code-body code::highlight(keyword),
+.file-explorer__code-body code::highlight(storage),
+.file-explorer__code-body code::highlight(at-rule),
+.file-explorer__code-body code::highlight(doctype),
+.file-explorer__code-body code::highlight(important),
+.file-explorer__code-body code::highlight(section) {
+  color: #cf222e;
+}
+
+.file-explorer__code-body code::highlight(string),
+.file-explorer__code-body code::highlight(regexp),
+.file-explorer__code-body code::highlight(attribute-value),
+.file-explorer__code-body code::highlight(link),
+.file-explorer__code-body code::highlight(raw) {
+  color: #0a3069;
+}
+
+.file-explorer__code-body code::highlight(numeric),
+.file-explorer__code-body code::highlight(boolean),
+.file-explorer__code-body code::highlight(constant),
+.file-explorer__code-body code::highlight(symbol),
+.file-explorer__code-body code::highlight(character-entity),
+.file-explorer__code-body code::highlight(entity),
+.file-explorer__code-body code::highlight(property),
+.file-explorer__code-body code::highlight(key),
+.file-explorer__code-body code::highlight(attribute-name) {
+  color: #0550ae;
+}
+
+.file-explorer__code-body code::highlight(function),
+.file-explorer__code-body code::highlight(type),
+.file-explorer__code-body code::highlight(support),
+.file-explorer__code-body code::highlight(selector),
+.file-explorer__code-body code::highlight(decorator) {
+  color: #8250df;
+}
+
+.file-explorer__code-body code::highlight(variable),
+.file-explorer__code-body code::highlight(interpolation) {
+  color: #953800;
+}
+
+.file-explorer__code-body code::highlight(tag),
+.file-explorer__code-body code::highlight(inserted) {
+  color: #116329;
+}
+
+.file-explorer__code-body code::highlight(deleted) {
+  color: #cf222e;
+}
+
+/* Delete dialog body (rendered in the admin's dialog portal): no default paragraph margins, so it fits without scrolling. */
+:where(.file-explorer__dialog-body) {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-s, 8px);
+}
+
+:where(.file-explorer__dialog-body) p {
+  margin: 0;
+}
+
+/* Storage account: reuses the Files grid (tree | scan results or viewer | attributes). */
+:where(.file-explorer__section-title) {
+  margin-top: var(--fe-space-s);
+}
