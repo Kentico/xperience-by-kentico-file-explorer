@@ -1,6 +1,6 @@
 # Contributing Setup
 
----This documents the steps a maintainer or developer would follow to work on the library in their development environment---
+Steps a maintainer or developer follows to work on the library in their development environment. Solution: `Kentico.Xperience.Labs.FileExplorer.slnx`. Local database: `xperience-by-kentico-file-explorer`.
 
 ## Required Software
 
@@ -18,9 +18,7 @@ The exact .NET SDK version in `global.json`
 
 - [Node.js](https://nodejs.org/en/download) LTS or newer
 - [NVM for Windows](https://github.com/coreybutler/nvm-windows) or [NVM for macOS](https://github.com/nvm-sh/nvm) to manage multiple installed versions of Node.js
-<!-- template:admin:start -->
-- See `engines` in `src/Kentico.Xperience.RepoTemplate.Admin/Client/package.json` for specific version requirements
-<!-- template:admin:end -->
+- See `engines` in `src/Kentico.Xperience.Labs.FileExplorer.Admin/Client/package.json` for specific version requirements
 
 ### Aspire CLI
 
@@ -62,7 +60,7 @@ Running the sample project requires an Xperience by Kentico database. AI agents 
 ./scripts/Initialize-Database.ps1
 ```
 
-- Server, database (`xperience-by-kentico-repotemplate`), and SQL login come from `ConnectionStrings` in `examples/DancingGoat/appsettings.json`. The default targets a Docker SQL Server on `localhost,1433` with the `sa` login; for a locally installed SQL Server pass `-ServerName` (and `-Username ""` for Windows authentication).
+- Server, database (`xperience-by-kentico-file-explorer`), and SQL login come from `ConnectionStrings` in `examples/DancingGoat/appsettings.json`. The default targets a Docker SQL Server on `localhost,1433` with the `sa` login; for a locally installed SQL Server pass `-ServerName` (and `-Username ""` for Windows authentication).
 - The `administrator` account password is `Pass@12345`. It is the repository's password, chosen at repository setup: the CI repository commits its hash, and the e2e tests sign in with it.
 - Pass `-LicenseFile <path>` (or set `XPERIENCE_LICENSE_FILE`) to install your Xperience license. Without it, add the license when you first sign in to the administration.
 - `-Recreate` drops and recreates an existing database.
@@ -113,7 +111,6 @@ DancingGoat runs over HTTP by default. When a sample or library needs HTTPS (for
 2. `examples/DancingGoat/Properties/launchSettings.json`: put an `https://localhost:<port>` URL first in `applicationUrl` (the e2e tests use the first URL).
 3. Update other URLs that name the HTTP site, such as `MANAGEMENT_API_URL` in `.mcp.json`.
 
-<!-- template:admin:start -->
 The admin client dev server must use HTTPS whenever DancingGoat does. Add `"UseSSL": true` to the `CMSAdminClientModuleSettings` Proxy entry in `examples/DancingGoat/appsettings.Development.json`. `aspire run` reads it and starts the dev server over HTTPS (`ADMIN_CLIENT_HTTPS=true`). Without Aspire, set the variable yourself:
 
 ```powershell
@@ -121,7 +118,6 @@ $env:ADMIN_CLIENT_HTTPS = 'true'; npm start
 ```
 
 With `ADMIN_CLIENT_HTTPS=true`, `webpack.config.js` exports the development certificate as PEM files to `%APPDATA%\ASP.NET\https` (`~/.aspnet/https`) on first start. Over HTTP it creates no certificate.
-<!-- template:admin:end -->
 
 ### End-to-end tests
 
@@ -140,15 +136,11 @@ The code generator (`--kxp-codegen --type Classes`) skips every class whose **mo
 
 ### Names
 
-<!-- Setup: keep only the row for this repository's family. -->
+| Module code name | Module display name | Class code names |
+| --- | --- | --- |
+| `CMS.Labs.FileExplorer` | `Kentico Labs - File Explorer` | `KenticoLabsFileExplorer.<Entity>` |
 
-| Family | Module code name | Module display name | Class code names |
-| --- | --- | --- | --- |
-| Kentico | `CMS.Integration.RepoTemplate` | `Kentico Integration - Repo Template` | `KenticoRepoTemplate.<Entity>` |
-| Labs | `CMS.Labs.RepoTemplate` | `Kentico Labs - Repo Template` | `KenticoLabsRepoTemplate.<Entity>` |
-| Community | `CMS.XperienceCommunity.RepoTemplate` | `Xperience Community - Repo Template` | `XperienceCommunityRepoTemplate.<Entity>` |
-
-The class code name sets the object type (the code name in lowercase) and the table (`KenticoRepoTemplate_<Entity>`). One class namespace per library keeps `--include` exact.
+The class code name sets the object type (the code name in lowercase) and the table (`KenticoLabsFileExplorer_<Entity>`). One class namespace per library keeps `--include` exact.
 
 ### Generate the library's classes
 
@@ -161,11 +153,11 @@ Stop DancingGoat first (`dotnet run` builds it), then from the repository root:
 The script runs DancingGoat's code generator in development mode:
 
 ```powershell
-dotnet run -- --kxp-codegen --type Classes --include "KenticoRepoTemplate.*" --namespace "Kentico.Xperience.RepoTemplate" --location "../../src/Kentico.Xperience.RepoTemplate/Classes/{name}" --with-provider-class False --skip-confirmation
+dotnet run -- --kxp-codegen --type Classes --include "KenticoLabsFileExplorer.*" --namespace "Kentico.Xperience.Labs.FileExplorer" --location "../../src/Kentico.Xperience.Labs.FileExplorer/Classes/{name}" --with-provider-class False --skip-confirmation
 ```
 
 - `--include`: required. Development mode turns off the filter for every system module, so without it the generator writes all Xperience system classes (about 150) to the library.
-- `--namespace`: required. The default C# namespace is the module code name (`CMS.Integration.RepoTemplate`).
+- `--namespace`: required. The default C# namespace is the module code name (`CMS.Labs.FileExplorer`).
 - `CMSDevelopmentMode` is set for the generator process only (environment variable). Do not add it to `appsettings*.json`: DancingGoat should run like a site that installed the library.
 - `--with-provider-class False` (the default, stated explicitly): no dedicated `*InfoProvider` classes. Use the generic `IInfoProvider<TInfo>` ([database table API](https://docs.kentico.com/documentation/developers-and-admins/api/database-table-api#generic-provider-class-iinfoprovidertinfo)); customize it with `InfoProviderDecorator<TInfo>`, not a provider subclass.
 - In development mode the generator writes classes and interfaces without `partial`; the script adds it back. Running the command by hand needs the same fix.
@@ -182,15 +174,13 @@ DancingGoat's content types, forms, and any object types it adds for itself are 
    - `refactor/` - for restructuring of existing features
    - `fix/` - for bugfixes
 
-1. Run `dotnet format` against the `Kentico.Xperience.RepoTemplate` solution
+1. Run `dotnet format` against the `Kentico.Xperience.Labs.FileExplorer` solution
 
    > use `dotnet: format` VS Code task.
 
 1. If you changed TypeScript, run `npm run format`, `npm run lint`, and `npm run typecheck` in its folder (`npm run lint:fix` fixes what it can). CI fails on unformatted or failing code.
    - `tests/e2e`
-<!-- template:admin:start -->
-   - `src/Kentico.Xperience.RepoTemplate.Admin/Client` – or use the `npm: format - admin client` and `npm: lint - admin client` VS Code tasks
-<!-- template:admin:end -->
+   - `src/Kentico.Xperience.Labs.FileExplorer.Admin/Client` – or use the `npm: format - admin client` and `npm: lint - admin client` VS Code tasks
 
 1. Commit changes, with a commit message preferably following the [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/#summary) convention.
 
@@ -206,42 +196,25 @@ DancingGoat's content types, forms, and any object types it adds for itself are 
 
 ## Merging pull requests
 
-<!-- template:kentico:start -->
 Use **Merge when ready** to add pull requests to the merge queue. The CI workflow runs for `merge_group` events, testing each queued pull request on top of `main` and the pull requests ahead of it.
-<!-- template:kentico:end -->
-<!-- template:community:start -->
-The ruleset requires the CI checks before a pull request can be merged. There is no merge queue: GitHub offers it only to organization-owned repositories.
-<!-- template:community:end -->
 
 ## Repository settings
 
 Set once by a repository admin. Required for repositories in the Kentico organization; recommended for others. Check them with `./scripts/Test-RepositorySettings.ps1` (GitHub CLI authenticated as an admin; see Required Software); it exits 1 while one fails.
 
 - `.github/CODEOWNERS` has a `* @<owner>` line, and GitHub resolves the owner (no errors under the file on GitHub)
-<!-- template:kentico:start -->
 - the owner team has the **Admin** role (**Settings** → **Collaborators and teams**)
 - no outside collaborators added directly; access goes through teams
-<!-- template:kentico:end -->
 - **Settings** → **General** → **Automatically delete head branches**: on
 - rulesets for `main`, imported from `.github/rulesets` (**Settings** → **Rules** → **Rulesets** → **New ruleset** → **Import a ruleset**):
   - All project types: `protect-main.json` blocks deleting `main` and force pushes, and sets pull-request requirements and allowed merge methods. Repository admins can bypass according to the policy below.
-<!-- template:fullsupport:start -->
-  - Kentico integrations: `protect-main.json` requires Code Owner approval, approval of the latest push, resolved review threads, and Copilot code review. `merge-queue.json` requires **Build and Test** and **E2E Tests** (branches need not be up to date) and the squash-only merge queue. Admin bypass is pull-request-only.
-<!-- template:fullsupport:end -->
-<!-- template:labs:start -->
   - Labs: `protect-main.json` has no review or Copilot requirements and permits squash only. `merge-queue.json` requires the same CI checks and squash-only queue. Admins can bypass all rules.
-<!-- template:labs:end -->
-<!-- template:community:start -->
-  - Community: `protect-main.json` has no review or Copilot requirements, permits merge, squash, or rebase, and requires the same CI checks without a merge queue. Admins can bypass all rules.
-<!-- template:community:end -->
 - **Settings** → **Advanced Security**:
   - **Dependency graph**: on, with manifests found (**Insights** → **Dependency graph**)
   - **Dependabot alerts**: on, with the rule that dismisses low-impact alerts for development dependencies (**Dependabot auto-triage rules**)
   - **Dependabot security updates** and **Grouped security updates**: on
 
 ## Releasing
-
----Keep the steps for how this repository publishes: Azure DevOps (Kentico and Labs) or GitHub Actions (Community). Delete the other list, and this whole section for an example repository.---
 
 The package version comes from `VersionPrefix` and `VersionSuffix` in `Directory.Build.props`. A release is that version, published from `main`.
 
@@ -251,12 +224,7 @@ The package version comes from `VersionPrefix` and `VersionSuffix` in `Directory
 1. Run the publish pipeline for `main` (below) and confirm the packages on nuget.org.
 1. Test the pre-release in a real project. When it is good, remove the `VersionSuffix` value, merge, and run the publish pipeline again for the full release.
 
-Publish pipeline, Kentico and Labs (Azure DevOps):
+Publish pipeline (Azure DevOps):
 
 1. Run the `.azuredevops/pipelines/build-and-release.yml` pipeline for `main`. It builds, signs, packs, and after approval pushes the packages to nuget.org.
 1. After a successful full release, create the GitHub release and tag `v<version>` on the released commit, with generated release notes.
-
-Publish pipeline, Community (GitHub Actions):
-
-1. Run the **Publish: NuGet** workflow for `main` (**Actions** > **Publish: NuGet** > **Run workflow**, or `gh workflow run publish.yml --ref main`). It builds, tests, packs, and pushes the packages to nuget.org, then creates the GitHub release and tag `v<version>` with generated release notes. A version with a suffix becomes a GitHub pre-release.
-1. A version that is already on nuget.org fails the push: raise the version instead of rerunning.

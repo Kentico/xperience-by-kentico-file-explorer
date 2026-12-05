@@ -13,19 +13,19 @@
 
 .EXAMPLE
     ./scripts/Update-ObjectTypeClasses.ps1
-    ./scripts/Update-ObjectTypeClasses.ps1 -Include "KenticoRepoTemplate.Item"
+    ./scripts/Update-ObjectTypeClasses.ps1 -Include "KenticoLabsFileExplorer.Item"
 #>
 [CmdletBinding()]
 param (
     # Class code names to generate; ';' separates names, '*' matches a prefix. Always the library's class namespace,
     # since development mode also turns off the filter for Xperience's own system classes
-    [string]$Include = 'KenticoRepoTemplate.*',
+    [string]$Include = 'KenticoLabsFileExplorer.*',
 
     # C# namespace of the generated classes (the default is the module code name)
-    [string]$Namespace = 'Kentico.Xperience.RepoTemplate',
+    [string]$Namespace = 'Kentico.Xperience.Labs.FileExplorer',
 
     # Output folder, relative to the repository root; one subfolder per class
-    [string]$OutputPath = 'src/Kentico.Xperience.RepoTemplate/Classes'
+    [string]$OutputPath = 'src/Kentico.Xperience.Labs.FileExplorer/Classes'
 )
 
 $ErrorActionPreference = 'Stop'

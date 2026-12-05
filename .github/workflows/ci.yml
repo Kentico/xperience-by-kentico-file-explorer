@@ -83,9 +83,7 @@ jobs:
             --no-restore `
             --verify-no-changes
 
-      # template:admin:start
       # Release build runs npm ci and npm run build for the admin client
-      # template:admin:end
       - name: Build Solution
         id: build
         run: |
@@ -93,23 +91,21 @@ jobs:
             --configuration Release `
             --no-restore
 
-      # template:admin:start
       # One step per check, like the e2e checks; the build installed node_modules
       - name: Typecheck admin client
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        working-directory: src/Kentico.Xperience.RepoTemplate.Admin/Client
+        working-directory: src/Kentico.Xperience.Labs.FileExplorer.Admin/Client
         run: npm run typecheck
 
       - name: Lint admin client
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        working-directory: src/Kentico.Xperience.RepoTemplate.Admin/Client
+        working-directory: src/Kentico.Xperience.Labs.FileExplorer.Admin/Client
         run: npm run lint
 
       - name: Check admin client formatting
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        working-directory: src/Kentico.Xperience.RepoTemplate.Admin/Client
+        working-directory: src/Kentico.Xperience.Labs.FileExplorer.Admin/Client
         run: npm run format:check
-      # template:admin:end
 
       - name: Test Solution
         run: |
@@ -156,9 +152,9 @@ jobs:
       DOTNET_SKIP_FIRST_TIME_EXPERIENCE: 1
       DOTNET_NOLOGO: 1
       HAS_LICENSE: ${{ secrets.XPERIENCE_LICENSE_KEY != '' }}
-      DANCING_GOAT_BASE_URL: http://localhost:54851
+      DANCING_GOAT_BASE_URL: http://localhost:42876
       # Xperience's command-line parser rejects --urls, so Kestrel's address comes from ASPNETCORE_URLS
-      ASPNETCORE_URLS: http://localhost:54851
+      ASPNETCORE_URLS: http://localhost:42876
       E2E_WEB_SERVER_COMMAND: dotnet run --project ../../examples/DancingGoat --configuration Release --no-build --no-launch-profile
 
     steps:
@@ -184,9 +180,7 @@ jobs:
           cache: npm
           cache-dependency-path: "**/package-lock.json"
 
-      # template:admin:start
       # Release build embeds the admin client (npm ci + npm run build)
-      # template:admin:end
       - name: Build
         if: env.HAS_LICENSE == 'true'
         run: |

@@ -2,6 +2,15 @@
   "template": "Kentico/repo-template-xperience",
   "version": "v1.2.2",
   "commit": null,
-  "setup": null,
+  "setup": {
+    "family": "Labs",
+    "name": "FileExplorer",
+    "displayName": "File Explorer",
+    "example": false,
+    "noAdmin": false,
+    "gitHubOrg": "Kentico",
+    "repoSlug": "xperience-by-kentico-file-explorer",
+    "author": null
+  },
   "skipped": []
 }

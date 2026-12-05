@@ -1,9 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <Product>Xperience by Kentico: Repo Template</Product>
+    <Product>Xperience by Kentico Labs: File Explorer</Product>
     <Title>$(Product)</Title>
-    <Description>---Package description---</Description>
+    <Description>Xperience by Kentico admin app for browsing the server file system and Azure Blob Storage: view, download, and delete files with permissions and audit logging.</Description>
   </PropertyGroup>
 
   <ItemGroup>

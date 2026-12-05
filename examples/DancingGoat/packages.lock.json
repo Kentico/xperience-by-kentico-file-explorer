@@ -1011,17 +1011,17 @@
           "System.IO.Hashing": "8.0.0"
         }
       },
-      "kentico.xperience.repotemplate": {
+      "kentico.xperience.labs.fileexplorer": {
         "type": "Project",
         "dependencies": {
           "Kentico.Xperience.WebApp": "[31.11.0, )"
         }
       },
-      "kentico.xperience.repotemplate.admin": {
+      "kentico.xperience.labs.fileexplorer.admin": {
         "type": "Project",
         "dependencies": {
           "Kentico.Xperience.Admin": "[31.11.0, )",
-          "Kentico.Xperience.RepoTemplate": "[1.0.0-prerelease-1, )"
+          "Kentico.Xperience.Labs.FileExplorer": "[1.0.0-prerelease-1, )"
         }
       }
     }

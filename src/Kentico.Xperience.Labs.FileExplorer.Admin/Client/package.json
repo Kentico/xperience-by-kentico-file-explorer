@@ -1,7 +1,7 @@
 {
-  "name": "kentico-xperience-repotemplate-admin",
+  "name": "kentico-xperience-labs-file-explorer-admin",
   "version": "1.0.0",
-  "description": "---Package description---",
+  "description": "Xperience by Kentico admin app for browsing the server file system and Azure Blob Storage: view, download, and delete files with permissions and audit logging.",
   "private": true,
   "scripts": {
     "start": "webpack serve --mode development",

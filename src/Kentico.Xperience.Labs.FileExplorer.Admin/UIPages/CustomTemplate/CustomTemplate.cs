@@ -1,22 +1,22 @@
 using Kentico.Xperience.Admin.Base;
-using Kentico.Xperience.RepoTemplate.Admin;
+using Kentico.Xperience.Labs.FileExplorer.Admin;
 
 /*
  * This file demonstrates a UI page based on a custom template (CustomLayoutTemplate.tsx).
  * The page defines a single page command that returns the server's DateTime.Now value.
  */
 
-// Defines a new application and registers its root page under <webappdomain>/admin/repotemplate
+// Defines a new application and registers its root page under <webappdomain>/admin/file-explorer
 [assembly: UIApplication(
-    "Kentico.Xperience.RepoTemplate.Admin.CustomTemplate",
+    "Kentico.Xperience.Labs.FileExplorer.Admin.CustomTemplate",
     typeof(CustomTemplate),
-    "repotemplate",
-    name: "Repo Template",
-    RepoTemplateAdminModule.CUSTOM_CATEGORY,
+    "file-explorer",
+    name: "File Explorer (Labs)",
+    FileExplorerAdminModule.CUSTOM_CATEGORY,
     Icons.Clock,
-    "@kentico/xperience-repotemplate-admin/CustomLayout")]
+    "@kentico/xperience-labs-file-explorer-admin/CustomLayout")]
 
-namespace Kentico.Xperience.RepoTemplate.Admin;
+namespace Kentico.Xperience.Labs.FileExplorer.Admin;
 
 internal class CustomTemplate : Page<CustomLayoutProperties>
 {
