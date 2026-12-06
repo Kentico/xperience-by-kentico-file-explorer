@@ -29,6 +29,8 @@ public enum FileSourceKind
 
 /// <summary>
 /// A tree root. <paramref name="FullPath"/> is the full path the source reads (for blob storage it is the virtual path CMS.IO maps).
+/// <paramref name="IsInstanceLocal"/>: files exist only on the instance serving the request (application files, or the local file
+/// system provider without a <c>CustomRootPath</c>); other instances can have different files.
 /// </summary>
 public sealed record FileExplorerRoot(
     string Id,
@@ -38,7 +40,8 @@ public sealed record FileExplorerRoot(
     StorageProviderKind Provider,
     FileSourceKind Source,
     string? RegisteredPath = null,
-    string? PathType = null)
+    string? PathType = null,
+    bool IsInstanceLocal = true)
 {
     /// <summary>
     /// Blob providers have virtual folders: no attributes, no folder dates.

@@ -42,6 +42,8 @@ interface DetailsPanelProps {
   OnLoaded: (viewable: NodeRef | null) => void;
   /** Download and delete hints (the server checks every action). */
   permissions: FilePermissions;
+  /** Web farm server a delete runs on when the selected root is instance-only and several servers are active; null otherwise. */
+  instanceOnlyServer: string | null;
   /** A file was deleted: select its folder and reload it. */
   OnDeleted: (ref: NodeRef) => void;
 }
@@ -386,6 +388,7 @@ export const DetailsPanel = (props: DetailsPanelProps) => {
               prepareDownload: commandNames.prepareDownload,
               deleteFile: commandNames.deleteFile,
             },
+            instanceOnlyServer: props.instanceOnlyServer,
           }}
           permissions={props.permissions}
           OnDeleted={() => {

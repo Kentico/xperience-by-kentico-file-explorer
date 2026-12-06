@@ -14,6 +14,14 @@ public class FileExplorerOptions
     public bool Enabled { get; set; } = true;
 
     /// <summary>
+    /// Shows roots whose files exist only on the instance serving the request: the content root, the web root, and mapped paths
+    /// served by the local file system provider without a <c>CustomRootPath</c>. Set <c>false</c> where several instances run
+    /// without sticky sessions (e.g. an autoscaled production environment): those roots are then hidden and refused.
+    /// Shared storage (blob providers, a file system provider with a <c>CustomRootPath</c> such as a network share) stays.
+    /// </summary>
+    public bool InstanceLocalFiles { get; set; } = true;
+
+    /// <summary>
     /// Roots shown in the tree. Entries are <see cref="FileExplorerRootTokens"/> values or registered storage paths (e.g. <c>~/assets/media</c>).
     /// Defaults: <see cref="FileExplorerDefaults.Roots"/>.
     /// </summary>

@@ -525,3 +525,38 @@
 :where(.file-explorer__section-title) {
   margin-top: var(--fe-space-s);
 }
+
+/* Files view notices: instance-only files hidden, web farm server banner, server switch. */
+:where(.file-explorer__notices) {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fe-space-s);
+}
+
+:where(.file-explorer__notice) {
+  margin: 0;
+  padding: var(--fe-space-s) var(--fe-space-m);
+  border: 1px solid var(--fe-border);
+  border-radius: var(--fe-radius);
+  background: var(--fe-subtle);
+}
+
+:where(.file-explorer__notice-row) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--fe-space-s);
+}
+
+:where(.file-explorer__notice-list) {
+  margin: var(--fe-space-s) 0 0;
+  padding-left: var(--fe-space-l);
+  font-size: var(--fe-font-xs);
+}
+
+:where(.file-explorer__files-view) {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fe-space-m);
+}

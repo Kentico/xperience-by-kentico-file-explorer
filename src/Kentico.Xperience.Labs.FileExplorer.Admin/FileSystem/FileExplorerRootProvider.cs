@@ -28,6 +28,7 @@ public interface IFileExplorerRootProvider
 /// <param name="ProviderLabel">Display name of <paramref name="Provider"/>.</param>
 /// <param name="FullPath">Full path of the registration (virtual for blob storage).</param>
 /// <param name="RootId">ID of the root built from this mapping.</param>
+/// <param name="IsInstanceLocal">Served by the local file system provider without a <c>CustomRootPath</c>.</param>
 public sealed record StoragePathMapping(
     string RegisteredPath,
     string DisplayPath,
@@ -35,7 +36,19 @@ public sealed record StoragePathMapping(
     StorageProviderKind Provider,
     string ProviderLabel,
     string FullPath,
-    string RootId);
+    string RootId,
+    bool IsInstanceLocal);
+
+/// <summary>
+/// The CMS.IO provider serving a path: its kind and whether it has a <c>CustomRootPath</c> (e.g. a network share).
+/// </summary>
+public readonly record struct StorageLocation(StorageProviderKind Provider, bool HasCustomRootPath)
+{
+    /// <summary>
+    /// Files exist only on this instance: local file system provider reading below the application.
+    /// </summary>
+    public bool IsInstanceLocal => Provider == StorageProviderKind.Local && !HasCustomRootPath;
+}
 
 public sealed partial class FileExplorerRootProvider(
     IWebHostEnvironment environment,
@@ -49,36 +62,56 @@ public sealed partial class FileExplorerRootProvider(
     private readonly IStoragePathRegistry storagePathRegistry = storagePathRegistry;
     private readonly IOptionsMonitor<FileExplorerOptions> options = options;
 
-    public IReadOnlyList<FileExplorerRoot> GetRoots()
+    /// <summary>
+    /// Roots from <see cref="FileExplorerOptions.Roots"/>. When <see cref="FileExplorerOptions.InstanceLocalFiles"/> is <c>false</c>,
+    /// instance-only roots are left out, so every command refuses them (commands resolve roots from this list).
+    /// </summary>
+    public IReadOnlyList<FileExplorerRoot> GetRoots() =>
+        BuildRoots(options.CurrentValue, environment.ContentRootPath, environment.WebRootPath, GetStorageMappings());
+
+    /// <summary>
+    /// <see cref="GetRoots"/> from its inputs.
+    /// </summary>
+    internal static IReadOnlyList<FileExplorerRoot> BuildRoots(
+        FileExplorerOptions current,
+        string? contentRootPath,
+        string? webRootPath,
+        IEnumerable<StoragePathMapping> mappings)
     {
-        var entries = ListOptionsMerger.Merge(FileExplorerDefaults.Roots, options.CurrentValue.Roots);
+        var entries = ListOptionsMerger.Merge(FileExplorerDefaults.Roots, current.Roots);
         bool allMapped = entries.Contains(FileExplorerRootTokens.MAPPED_PATHS, StringComparer.OrdinalIgnoreCase);
+        bool instanceLocal = current.InstanceLocalFiles;
         var roots = new List<FileExplorerRoot>();
 
-        if (entries.Contains(FileExplorerRootTokens.CONTENT_ROOT, StringComparer.OrdinalIgnoreCase)
-            && !string.IsNullOrEmpty(environment.ContentRootPath))
+        if (instanceLocal && entries.Contains(FileExplorerRootTokens.CONTENT_ROOT, StringComparer.OrdinalIgnoreCase)
+            && !string.IsNullOrEmpty(contentRootPath))
         {
             roots.Add(new FileExplorerRoot(CONTENT_ROOT_ID, "Content root", FileExplorerRootKind.ContentRoot,
-                PathGuard.NormalizeRoot(environment.ContentRootPath), StorageProviderKind.Local, FileSourceKind.System));
+                PathGuard.NormalizeRoot(contentRootPath), StorageProviderKind.Local, FileSourceKind.System));
         }
 
-        if (entries.Contains(FileExplorerRootTokens.WEB_ROOT, StringComparer.OrdinalIgnoreCase)
-            && !string.IsNullOrEmpty(environment.WebRootPath))
+        if (instanceLocal && entries.Contains(FileExplorerRootTokens.WEB_ROOT, StringComparer.OrdinalIgnoreCase)
+            && !string.IsNullOrEmpty(webRootPath))
         {
             roots.Add(new FileExplorerRoot(WEB_ROOT_ID, "Web root", FileExplorerRootKind.WebRoot,
-                PathGuard.NormalizeRoot(environment.WebRootPath), StorageProviderKind.Local, FileSourceKind.System));
+                PathGuard.NormalizeRoot(webRootPath), StorageProviderKind.Local, FileSourceKind.System));
         }
 
-        foreach (var mapping in GetStorageMappings())
+        foreach (var mapping in mappings)
         {
+            if (!instanceLocal && mapping.IsInstanceLocal)
+            {
+                continue;
+            }
+
             bool configured = allMapped || entries.Any(e => SamePath(e, mapping.RegisteredPath) || SamePath(e, mapping.DisplayPath));
 
             // Same folder as an earlier root (e.g. ~/wwwroot = web root): keep one root that carries the registration.
-            // A locally served path stays with the application-files root; an external provider (blob) wins when
-            // configured, because that is what the app reads.
+            // A locally served path stays with the application-files root; shared storage (blob, or a file system provider with a
+            // CustomRootPath) wins when configured, because that is what the app reads.
             int existing = roots.FindIndex(r => string.Equals(r.FullPath, mapping.FullPath, PathGuard.PathComparison));
             var mappedRoot = new FileExplorerRoot(mapping.RootId, mapping.DisplayPath, FileExplorerRootKind.MappedPath,
-                mapping.FullPath, mapping.Provider, FileSourceKind.CmsIO, mapping.DisplayPath, mapping.PathType);
+                mapping.FullPath, mapping.Provider, FileSourceKind.CmsIO, mapping.DisplayPath, mapping.PathType, mapping.IsInstanceLocal);
             if (existing < 0)
             {
                 if (configured)
@@ -86,7 +119,7 @@ public sealed partial class FileExplorerRootProvider(
                     roots.Add(mappedRoot);
                 }
             }
-            else if (configured && mapping.Provider != StorageProviderKind.Local && roots[existing].Kind != FileExplorerRootKind.MappedPath)
+            else if (configured && !mapping.IsInstanceLocal && roots[existing].Kind != FileExplorerRootKind.MappedPath)
             {
                 roots[existing] = mappedRoot with { Id = roots[existing].Id, Label = roots[existing].Label };
             }
@@ -112,15 +145,16 @@ public sealed partial class FileExplorerRootProvider(
             }
 
             string displayPath = ToDisplayPath(fullPath);
-            var provider = DetectProvider(fullPath);
+            var location = InspectStorage(fullPath);
             result.Add(new StoragePathMapping(
                 registration.RegisteredPath,
                 displayPath,
                 registration.PathType.ToString(),
-                provider,
-                ProviderLabel(provider),
+                location.Provider,
+                ProviderLabel(location.Provider),
                 fullPath,
-                ToRootId(displayPath)));
+                ToRootId(displayPath),
+                location.IsInstanceLocal));
         }
 
         return [.. result.OrderBy(r => r.DisplayPath, StringComparer.OrdinalIgnoreCase)];
@@ -193,15 +227,22 @@ public sealed partial class FileExplorerRootProvider(
         return result;
     }
 
-    public static StorageProviderKind DetectProvider(string fullPath)
+    public static StorageProviderKind DetectProvider(string fullPath) => InspectStorage(fullPath).Provider;
+
+    /// <summary>
+    /// Provider kind and <c>CustomRootPath</c> of the CMS.IO provider serving <paramref name="fullPath"/>.
+    /// When the provider cannot be read: <see cref="StorageProviderKind.Custom"/> without a custom root.
+    /// </summary>
+    public static StorageLocation InspectStorage(string fullPath)
     {
         try
         {
-            return FromProviderName(StorageHelper.GetStorageProvider(fullPath).Name);
+            var provider = StorageHelper.GetStorageProvider(fullPath);
+            return new StorageLocation(FromProviderName(provider.Name), provider.HasCustomRootPath);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            return StorageProviderKind.Custom;
+            return new StorageLocation(StorageProviderKind.Custom, false);
         }
     }
 

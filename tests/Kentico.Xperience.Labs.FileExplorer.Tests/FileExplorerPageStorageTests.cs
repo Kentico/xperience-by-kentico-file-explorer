@@ -9,6 +9,7 @@ using Kentico.Xperience.Labs.FileExplorer.Download;
 using Kentico.Xperience.Labs.FileExplorer.ExternalStorage;
 using Kentico.Xperience.Labs.FileExplorer.FileSystem;
 using Kentico.Xperience.Labs.FileExplorer.UIPages;
+using Kentico.Xperience.Labs.FileExplorer.WebFarm;
 
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
@@ -17,18 +18,21 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Kentico.Xperience.Labs.FileExplorer.Tests;
 
 /// <summary>
-/// The page's storage permission rules: template property <c>StorageProviders</c> and the in-code check of every storage command.
+/// The page's template properties and in-code checks: storage permissions (<c>StorageProviders</c> and every storage command),
+/// instance-local roots and web farm instances.
 /// </summary>
 public class FileExplorerPageStorageTests
 {
     private HashSet<string> granted = null!;
     private FileExplorerOptions options = null!;
+    private IWebFarmServers webFarm = null!;
 
     [SetUp]
     public void SetUp()
     {
         granted = [SystemPermissions.VIEW];
         options = new FileExplorerOptions();
+        webFarm = Substitute.For<IWebFarmServers>();
     }
 
     private FileExplorerPage Page(params IExternalStorageProvider[] providers)
@@ -51,7 +55,8 @@ public class FileExplorerPageStorageTests
             Substitute.For<IAuthenticatedUserAccessor>(),
             new FileDownloadTickets(new EphemeralDataProtectionProvider(), TimeProvider.System),
             Substitute.For<IHttpContextAccessor>(),
-            monitor);
+            monitor,
+            webFarm);
     }
 
     private static async Task<IReadOnlyList<StorageProviderDto>> Providers(FileExplorerPage page) =>
@@ -182,5 +187,40 @@ public class FileExplorerPageStorageTests
         var page = Page(new FakeStorageProvider("a", "BrowseA"));
 
         Assert.That(() => page.StorageGetAccount(new("a"), CancellationToken.None), Throws.InstanceOf<ForbiddenAccessException>());
+    }
+
+    [TestCase(true, false)]
+    [TestCase(false, true)]
+    public async Task Instance_Local_Files_Option_Sets_Hidden_Flag(bool instanceLocalFiles, bool hidden)
+    {
+        options.InstanceLocalFiles = instanceLocalFiles;
+
+        var properties = await Page().ConfigureTemplateProperties(new FileExplorerClientProperties());
+
+        Assert.That(properties.InstanceLocalFilesHidden, Is.EqualTo(hidden));
+    }
+
+    [Test]
+    public async Task Get_Instances_Returns_Current_And_Active_Servers()
+    {
+        webFarm.CurrentServerName.Returns("web-b");
+        webFarm.GetActive(Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<WebFarmServerDto>>(
+            [new("web-a", "web-a", "Healthy"), new("web-b", "web-b", "Transitioning")]));
+
+        var response = (ICommandResponse<WebFarmInstancesResult>)await Page().GetInstances(CancellationToken.None);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(response.Result.CurrentServer, Is.EqualTo("web-b"));
+            Assert.That(response.Result.Servers.Select(s => s.Name), Is.EqualTo(new[] { "web-a", "web-b" }));
+        });
+    }
+
+    [Test]
+    public void Get_Instances_Is_Refused_When_Disabled()
+    {
+        options.Enabled = false;
+
+        Assert.That(() => Page().GetInstances(CancellationToken.None), Throws.Exception);
     }
 }

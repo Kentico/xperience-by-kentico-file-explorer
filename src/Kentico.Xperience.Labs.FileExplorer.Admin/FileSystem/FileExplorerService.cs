@@ -69,7 +69,7 @@ public sealed class FileExplorerService(
     private readonly ILogger<FileExplorerService> logger = logger;
 
     public IReadOnlyList<RootDto> GetRoots() =>
-        [.. CreateContext().Roots.Select(r => new RootDto(r.Id, r.Label, r.Kind.ToString(), r.ProviderLabel, r.RegisteredPath, r.PathType))];
+        [.. CreateContext().Roots.Select(r => new RootDto(r.Id, r.Label, r.Kind.ToString(), r.ProviderLabel, r.RegisteredPath, r.PathType, r.IsInstanceLocal))];
 
     public ListChildrenResult ListChildren(string? rootId, string? path, string? cursor, CancellationToken cancellationToken)
     {

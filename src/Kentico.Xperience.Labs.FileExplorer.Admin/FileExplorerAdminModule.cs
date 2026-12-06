@@ -10,6 +10,7 @@ using Kentico.Xperience.Labs.FileExplorer.Diagnostics;
 using Kentico.Xperience.Labs.FileExplorer.Download;
 using Kentico.Xperience.Labs.FileExplorer.ExternalStorage;
 using Kentico.Xperience.Labs.FileExplorer.FileSystem;
+using Kentico.Xperience.Labs.FileExplorer.WebFarm;
 
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -54,6 +55,7 @@ internal sealed class FileExplorerAdminModule : AdminModule
         services.TryAddTransient<IFileExplorerRootProvider, FileExplorerRootProvider>();
         services.TryAddTransient<IFileExplorerService, FileExplorerService>();
         services.TryAddSingleton<IAssemblyVersionProvider, AssemblyVersionProvider>();
+        services.TryAddTransient<IWebFarmServers, WebFarmServers>();
 
         // External storage views: one tab per registered IExternalStorageProvider (none registered = no tab).
         services.TryAddTransient<IExternalStorageService, ExternalStorageService>();

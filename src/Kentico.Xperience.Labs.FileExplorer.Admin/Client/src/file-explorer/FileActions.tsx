@@ -241,6 +241,13 @@ export const FileActions = ({
             (<code>{details.locationPath}</code>)? This can&apos;t be undone,
             and the delete is audited.
           </p>
+          {details.instanceOnlyServer && (
+            <p data-testid="file-explorer-delete-instance-only">
+              This deletes the file on web farm server{" "}
+              <strong>{details.instanceOnlyServer}</strong> only. Other
+              instances keep their copy.
+            </p>
+          )}
           {details.sensitiveBy && (
             <p className="file-explorer__muted">
               This file is sensitive (<code>{details.sensitiveBy}</code>).

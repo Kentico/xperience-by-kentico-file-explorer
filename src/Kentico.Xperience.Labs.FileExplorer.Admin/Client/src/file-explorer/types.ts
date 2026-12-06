@@ -7,6 +7,8 @@ export interface RootInfo {
   provider: string;
   registeredPath: string | null;
   pathType: string | null;
+  /** Files exist only on the instance serving the request (content root, web root, local mapped paths); other instances can differ. */
+  instanceLocal: boolean;
 }
 
 export interface ExplorerError {
@@ -39,6 +41,22 @@ export interface ListChildrenResult {
   truncated: boolean;
   elapsedMs: number;
   error: ExplorerError | null;
+  /** Web farm server that listed the folder. */
+  serverName: string | null;
+}
+
+/** An active web farm server. */
+export interface WebFarmServer {
+  name: string;
+  displayName: string;
+  status: string;
+}
+
+export interface WebFarmInstancesResult {
+  /** Server that answered the command. */
+  currentServer: string;
+  /** Active servers sorted by name; at most one = single instance. */
+  servers: WebFarmServer[];
 }
 
 export interface AttributeFlags {
@@ -227,6 +245,8 @@ export interface FileExplorerClientProperties {
   enabled: boolean;
   isSaaS: boolean;
   roots: RootInfo[];
+  /** KenticoLabsFileExplorer:InstanceLocalFiles is false: instance-only roots are left out of roots. */
+  instanceLocalFilesHidden: boolean;
   searchLimits: SearchLimits | null;
   contentLimits: ContentLimits | null;
   /** UI hint: the server checks the View sensitive contents permission on every sensitive read. */
@@ -263,6 +283,7 @@ export const commandNames = {
   readContent: "ReadContent",
   prepareDownload: "PrepareDownload",
   deleteFile: "DeleteFile",
+  getInstances: "GetInstances",
 } as const;
 
 export function nodeKey(ref: NodeRef): string {
@@ -289,6 +310,8 @@ export interface ActionTarget {
   /** Page command data (NodeRef for files, StorageItemRequest for storage items). */
   commandData: object;
   commands: { prepareDownload: string; deleteFile: string };
+  /** Web farm server the delete runs on when the file exists only on that instance and several are active; null otherwise. */
+  instanceOnlyServer?: string | null;
 }
 
 /** Command + data the content viewer loads (defaults to ReadContent with the NodeRef). */

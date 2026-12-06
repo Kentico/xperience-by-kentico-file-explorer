@@ -90,6 +90,7 @@ export const FileExplorerTemplate = (props: FileExplorerClientProperties) => {
       <div hidden={tab !== "files"}>
         <FilesView
           roots={props.roots}
+          instanceLocalFilesHidden={props.instanceLocalFilesHidden}
           limits={props.searchLimits}
           contentLimits={props.contentLimits}
           canViewSensitive={props.canViewSensitiveContents}

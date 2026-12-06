@@ -95,13 +95,17 @@ public sealed record FileDownloadOpenResult(FileDownloadInfo? File, Stream? Stre
 
 public sealed record FileDeleteResult(string RootId, string Path, bool Deleted, long ElapsedMs, FileExplorerError? Error);
 
+/// <summary>
+/// A tree root. <c>InstanceLocal</c>: files exist only on the instance serving the request; other instances can differ.
+/// </summary>
 public sealed record RootDto(
     string Id,
     string Label,
     string Kind,
     string Provider,
     string? RegisteredPath,
-    string? PathType);
+    string? PathType,
+    bool InstanceLocal);
 
 public sealed record MountDto(string RootId, string Label, string Provider);
 
@@ -126,7 +130,13 @@ public sealed record ListChildrenResult(
     string? NextCursor,
     bool Truncated,
     long ElapsedMs,
-    FileExplorerError? Error);
+    FileExplorerError? Error)
+{
+    /// <summary>
+    /// Web farm server that listed the folder (set by the page).
+    /// </summary>
+    public string? ServerName { get; init; }
+}
 
 public sealed record FileDetailsDto(
     string RootId,

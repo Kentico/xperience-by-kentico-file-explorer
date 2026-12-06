@@ -9,6 +9,11 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ContentViewer } from "./ContentViewer";
 import { DetailsPanel } from "./DetailsPanel";
 import { ExplorerTree, type TreeLevel } from "./ExplorerTree";
+import {
+  InstanceBanner,
+  InstanceLocalHiddenNotice,
+  InstanceSwitchedNotice,
+} from "./InstanceNotices";
 import { SearchPanel, type SearchScope } from "./SearchPanel";
 import {
   type ContentLimits,
@@ -22,9 +27,12 @@ import {
   parentPath,
 } from "./types";
 import { useExplorerCommand } from "./useExplorerCommand";
+import { useWebFarmInstances } from "./useWebFarmInstances";
 
 interface FilesViewProps {
   roots: RootInfo[];
+  /** Instance-only roots are left out by configuration (InstanceLocalFiles). */
+  instanceLocalFilesHidden: boolean;
   limits: SearchLimits | null;
   contentLimits: ContentLimits | null;
   canViewSensitive: boolean;
@@ -47,9 +55,26 @@ export const FilesView = (props: FilesViewProps) => {
   } | null>(null);
   const [refreshToken, setRefreshToken] = useState(0);
   const levelsRef = useRef(levels);
+  const expandedRef = useRef(expanded);
   useLayoutEffect(() => {
     levelsRef.current = levels;
+    expandedRef.current = expanded;
   });
+
+  /** Roots whose files exist only on the instance serving the request. */
+  const localRootIds = useMemo(
+    () => new Set(props.roots.filter((r) => r.instanceLocal).map((r) => r.id)),
+    [props.roots],
+  );
+  /** Last web farm server seen (instances poll or a ListChildren response). */
+  const lastServerRef = useRef<string | null>(null);
+  const [server, setServer] = useState<string | null>(null);
+  /** Server the page switched to (dismissible notice); null = no notice. */
+  const [switchedTo, setSwitchedTo] = useState<string | null>(null);
+  /** Set below once loadLevel and the view state exist; loadLevel reports each response's server through it. */
+  const noteServerRef = useRef<
+    (name: string | null | undefined, keepKey: string | null) => void
+  >(() => undefined);
 
   const rootLabel = useCallback(
     (rootId: string) =>
@@ -106,6 +131,8 @@ export const FilesView = (props: FilesViewProps) => {
       } catch {
         response = undefined;
       }
+      // A command and the poll can hit different instances: this response's server counts too.
+      noteServerRef.current(response?.serverName, key);
 
       setLevels((prev) => {
         const previousItems = cursor ? (prev[key]?.items ?? []) : [];
@@ -241,6 +268,87 @@ export const FilesView = (props: FilesViewProps) => {
     refreshFolder(folder);
   };
 
+  const isLocalKey = (key: string) =>
+    localRootIds.has(key.substring(0, key.indexOf("|")));
+
+  /**
+   * Another web farm server answered: drop cached levels of instance-only roots (other roots keep theirs).
+   * keepKey: level just listed by the new server (kept). reload: reload the expanded instance-only roots (poll only,
+   * so responses from yet another server cannot start a reload loop).
+   */
+  const resetLocalLevels = (keepKey: string | null, reload: boolean) => {
+    const reloadRoots = reload
+      ? props.roots.filter(
+          (r) =>
+            r.instanceLocal &&
+            expandedRef.current.has(nodeKey({ rootId: r.id, path: "" })),
+        )
+      : [];
+    const reloadKeys = new Set(
+      reloadRoots.map((r) => nodeKey({ rootId: r.id, path: "" })),
+    );
+    setLevels((prev) => {
+      const next: Partial<Record<string, TreeLevel>> = {};
+      for (const key of Object.keys(prev)) {
+        if (!isLocalKey(key) || key === keepKey) {
+          next[key] = prev[key];
+        }
+      }
+      return next;
+    });
+    setExpanded(
+      (prev) =>
+        new Set(
+          [...prev].filter(
+            (key) => !isLocalKey(key) || key === keepKey || reloadKeys.has(key),
+          ),
+        ),
+    );
+    setViewing((current) =>
+      current && localRootIds.has(current.rootId) ? null : current,
+    );
+    if (selected && localRootIds.has(selected.ref.rootId)) {
+      setRefreshToken((t) => t + 1);
+    }
+    for (const root of reloadRoots) {
+      void loadLevel({ rootId: root.id, path: "" });
+    }
+  };
+
+  const noteServer = (
+    name: string | null | undefined,
+    keepKey: string | null,
+  ) => {
+    if (!name) {
+      return;
+    }
+    const previous = lastServerRef.current;
+    lastServerRef.current = name;
+    setServer(name);
+    if (
+      previous === null ||
+      previous.toLowerCase() === name.toLowerCase() ||
+      localRootIds.size === 0
+    ) {
+      return;
+    }
+    resetLocalLevels(keepKey, keepKey === null);
+    setSwitchedTo(name);
+  };
+  useLayoutEffect(() => {
+    noteServerRef.current = noteServer;
+  });
+
+  const instances = useWebFarmInstances((result) => {
+    noteServerRef.current(result.currentServer, null);
+  });
+  const multiInstance = (instances?.servers.length ?? 0) > 1;
+  const shownServer = server ?? instances?.currentServer ?? null;
+  const instanceOnlyServer =
+    multiInstance && selected && localRootIds.has(selected.ref.rootId)
+      ? shownServer
+      : null;
+
   const refreshFolder = (folder: NodeRef) => {
     const isDescendant = (key: string) =>
       folder.path === ""
@@ -262,108 +370,143 @@ export const FilesView = (props: FilesViewProps) => {
     setRefreshToken((t) => t + 1);
   };
 
-  return (
-    <div
-      className={
-        treeCollapsed
-          ? "file-explorer__files file-explorer__files--tree-collapsed"
-          : "file-explorer__files"
-      }
-      data-testid="file-explorer-files"
-      data-tree={treeCollapsed ? "collapsed" : "expanded"}
-    >
-      <aside className="file-explorer__panel file-explorer__tree-panel">
-        <header className="file-explorer__panel-header">
-          <Button
-            icon={treeCollapsed ? "xp-panel-left-open" : "xp-panel-left-close"}
-            size={ButtonSize.XS}
-            color={ButtonColor.Tertiary}
-            borderless
-            title={treeCollapsed ? "Expand tree" : "Collapse tree"}
-            aria-label={treeCollapsed ? "Expand tree" : "Collapse tree"}
-            onClick={() => {
-              setTreeCollapsed((c) => !c);
-            }}
-            dataTestId={"file-explorer-tree-toggle" as TestId}
-          />
-          <h3 className="file-explorer__title file-explorer__tree-only">
-            Roots
-          </h3>
-          <span className="file-explorer__tree-only">
-            <Button
-              label="Refresh"
-              icon="xp-rotate-right"
-              size={ButtonSize.XS}
-              color={ButtonColor.Tertiary}
-              disabled={!selected}
-              onClick={refresh}
-              dataTestId={"file-explorer-refresh" as TestId}
-            />
-          </span>
-        </header>
-        <ExplorerTree
-          hidden={treeCollapsed}
-          revealToken={revealToken}
-          roots={props.roots}
-          levels={levels}
-          expanded={expanded}
-          selected={selected?.ref ?? null}
-          OnToggle={toggle}
-          OnSelect={select}
-          OnOpenMount={openRoot}
-          OnLoadMore={(ref) =>
-            void loadLevel(ref, levels[nodeKey(ref)]?.nextCursor ?? null)
-          }
-        />
-      </aside>
-
-      {/* Search stays mounted under the viewer so its inputs and results survive. */}
-      <SearchPanel
-        hidden={viewing !== null || pendingView}
-        scope={scope}
-        limits={props.limits}
-        OnOpenResult={(ref, isDirectory) => void reveal(ref, isDirectory)}
-        OnOpenRoot={openRoot}
-      />
-      {pendingView && !viewing && (
-        <section
-          className="file-explorer__panel file-explorer__viewer"
-          data-testid="file-explorer-viewer-pending"
-        >
-          <Spinner />
-        </section>
+  const showBanner =
+    multiInstance && localRootIds.size > 0 && shownServer !== null;
+  const notices = (props.instanceLocalFilesHidden ||
+    showBanner ||
+    switchedTo !== null) && (
+    <div className="file-explorer__notices">
+      {props.instanceLocalFilesHidden && <InstanceLocalHiddenNotice />}
+      {showBanner && instances && (
+        <InstanceBanner server={shownServer} servers={instances.servers} />
       )}
-      {viewing && (
-        <ContentViewer
-          key={nodeKey(viewing)}
-          target={viewing}
-          limits={props.contentLimits}
-          OnClose={() => {
-            setViewing(null);
+      {switchedTo !== null && (
+        <InstanceSwitchedNotice
+          server={switchedTo}
+          OnDismiss={() => {
+            setSwitchedTo(null);
           }}
         />
       )}
-      <DetailsPanel
-        selected={selected?.ref ?? null}
-        refreshToken={refreshToken}
-        OnOpenRoot={openRoot}
-        canViewSensitive={props.canViewSensitive}
-        contentLimits={props.contentLimits}
-        viewing={
-          viewing !== null &&
-          selected !== null &&
-          nodeKey(viewing) === nodeKey(selected.ref)
+    </div>
+  );
+
+  return (
+    <div className="file-explorer__files-view">
+      {notices}
+      <div
+        className={
+          treeCollapsed
+            ? "file-explorer__files file-explorer__files--tree-collapsed"
+            : "file-explorer__files"
         }
-        OnViewContents={setViewing}
-        OnLoaded={(viewable) => {
-          setPendingView(false);
-          if (viewable) {
-            setViewing(viewable);
+        data-testid="file-explorer-files"
+        data-tree={treeCollapsed ? "collapsed" : "expanded"}
+      >
+        <aside className="file-explorer__panel file-explorer__tree-panel">
+          <header className="file-explorer__panel-header">
+            <Button
+              icon={
+                treeCollapsed ? "xp-panel-left-open" : "xp-panel-left-close"
+              }
+              size={ButtonSize.XS}
+              color={ButtonColor.Tertiary}
+              borderless
+              title={treeCollapsed ? "Expand tree" : "Collapse tree"}
+              aria-label={treeCollapsed ? "Expand tree" : "Collapse tree"}
+              onClick={() => {
+                setTreeCollapsed((c) => !c);
+              }}
+              dataTestId={"file-explorer-tree-toggle" as TestId}
+            />
+            <h3 className="file-explorer__title file-explorer__tree-only">
+              Roots
+            </h3>
+            <span className="file-explorer__tree-only">
+              <Button
+                label="Refresh"
+                icon="xp-rotate-right"
+                size={ButtonSize.XS}
+                color={ButtonColor.Tertiary}
+                disabled={!selected}
+                onClick={refresh}
+                dataTestId={"file-explorer-refresh" as TestId}
+              />
+            </span>
+          </header>
+          {props.roots.length === 0 && (
+            <p
+              className="file-explorer__muted file-explorer__tree-only"
+              data-testid="file-explorer-no-roots"
+            >
+              No roots to show.
+            </p>
+          )}
+          <ExplorerTree
+            hidden={treeCollapsed}
+            revealToken={revealToken}
+            roots={props.roots}
+            levels={levels}
+            expanded={expanded}
+            selected={selected?.ref ?? null}
+            OnToggle={toggle}
+            OnSelect={select}
+            OnOpenMount={openRoot}
+            OnLoadMore={(ref) =>
+              void loadLevel(ref, levels[nodeKey(ref)]?.nextCursor ?? null)
+            }
+          />
+        </aside>
+
+        {/* Search stays mounted under the viewer so its inputs and results survive. */}
+        <SearchPanel
+          hidden={viewing !== null || pendingView}
+          scope={scope}
+          limits={props.limits}
+          OnOpenResult={(ref, isDirectory) => void reveal(ref, isDirectory)}
+          OnOpenRoot={openRoot}
+        />
+        {pendingView && !viewing && (
+          <section
+            className="file-explorer__panel file-explorer__viewer"
+            data-testid="file-explorer-viewer-pending"
+          >
+            <Spinner />
+          </section>
+        )}
+        {viewing && (
+          <ContentViewer
+            key={nodeKey(viewing)}
+            target={viewing}
+            limits={props.contentLimits}
+            OnClose={() => {
+              setViewing(null);
+            }}
+          />
+        )}
+        <DetailsPanel
+          selected={selected?.ref ?? null}
+          refreshToken={refreshToken}
+          OnOpenRoot={openRoot}
+          canViewSensitive={props.canViewSensitive}
+          contentLimits={props.contentLimits}
+          viewing={
+            viewing !== null &&
+            selected !== null &&
+            nodeKey(viewing) === nodeKey(selected.ref)
           }
-        }}
-        permissions={props.permissions}
-        OnDeleted={onDeleted}
-      />
+          OnViewContents={setViewing}
+          OnLoaded={(viewable) => {
+            setPendingView(false);
+            if (viewable) {
+              setViewing(viewable);
+            }
+          }}
+          permissions={props.permissions}
+          instanceOnlyServer={instanceOnlyServer}
+          OnDeleted={onDeleted}
+        />
+      </div>
     </div>
   );
 };

@@ -53,6 +53,7 @@ in-code check for storage commands, + service), not only in the UI.
 ```json
 "KenticoLabsFileExplorer": {
   "Enabled": true,
+  "InstanceLocalFiles": true,
   "Roots": { "Remove": ["MappedPaths"], "Add": ["~/assets/media"] },
   "HiddenPaths": { "Add": ["App_Data/Private"], "Remove": ["*.key"] },
   "SensitivePaths": { "Add": ["^App_Data/Exports/"], "Remove": ["(^|/)web\\.config$"] },
@@ -339,6 +340,65 @@ Azure specifics:
 - Read-only apart from that delete: no container is created (no
   `CreateIfNotExists`), only listing, `GetProperties`, `Exists` (to pick
   `cmsroot` / `cmsstorage`) and reads.
+
+
+## Multiple instances
+
+With several instances behind a load balancer (scale-out, SaaS autoscale), the
+admin app browses the files of the instance that serves each request: that is
+how Xperience works, and a library cannot pick the instance.
+
+- Same on every instance: blob-mapped paths, shared storage (a file system
+  provider with a `CustomRootPath`, such as a network share), the external
+  storage view, and the deployed assemblies.
+- Can differ per instance ("instance-local" roots): the content root, the web
+  root, and mapped paths served by the local file system provider without a
+  `CustomRootPath`. Mostly `App_Data/AzureTemp`, plus anything written locally
+  after scale-out; `App_Data/AzureCache` converges.
+
+What the page shows (from the Xperience web farm, polled every 10 s while the
+browser tab is visible):
+
+- One active web farm server: nothing extra.
+- More than one: a banner "You are viewing local files on web farm server X
+  (1 of N)" and the server list. Labels only; roots are never hidden by count.
+- When a request lands on another server, the page reloads the instance-local
+  folders it had loaded and says it switched.
+- Delete under an instance-local root says it deletes the file on this
+  server only.
+
+Active servers are the Xperience web farm servers with status healthy or
+transitioning. A scaled-in server counts for a few minutes (Xperience marks a
+server not responding after 3 minutes without a ping). Server names come from
+`CMSWebFarmServerName` (or the machine / App Service instance).
+
+Recommended: session affinity for `/admin` (sticky sessions; Azure App Service
+ARR affinity), so an admin stays on one instance. Without affinity, hide the
+instance-local roots in that environment:
+
+```json
+// appsettings.Production.json (SaaS PROD)
+"KenticoLabsFileExplorer": { "InstanceLocalFiles": false }
+```
+
+or in code, gated with the environment helpers (SaaS: `IsQa()` / `IsUat()` in
+`Kentico.Xperience.Cloud`, `IsProduction()` for PROD):
+
+```csharp
+using Kentico.Xperience.Labs.FileExplorer.Configuration;
+
+if (builder.Environment.IsProduction())
+{
+    builder.Services.Configure<FileExplorerOptions>(o => o.InstanceLocalFiles = false);
+}
+```
+
+With `InstanceLocalFiles: false` the tree shows only shared roots, every
+command refuses the hidden root ids, and the page says local files are hidden
+by configuration. Typical setup: off in an autoscaled production environment,
+on in single-instance QA/UAT/STG where features get tested. Downloads work on
+any instance that shares the Data Protection key ring (see
+[Download](#download)).
 
 
 ## Audit

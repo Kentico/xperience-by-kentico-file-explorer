@@ -10,6 +10,7 @@ using Kentico.Xperience.Labs.FileExplorer.ExternalStorage;
 using Kentico.Xperience.Labs.FileExplorer.FileSystem;
 using Kentico.Xperience.Labs.FileExplorer.Search;
 using Kentico.Xperience.Labs.FileExplorer.UIPages;
+using Kentico.Xperience.Labs.FileExplorer.WebFarm;
 
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Options;
@@ -40,7 +41,8 @@ public sealed class FileExplorerPage(
     IAuthenticatedUserAccessor userAccessor,
     FileDownloadTickets downloadTickets,
     IHttpContextAccessor httpContextAccessor,
-    IOptionsMonitor<FileExplorerOptions> options) : Page<FileExplorerClientProperties>
+    IOptionsMonitor<FileExplorerOptions> options,
+    IWebFarmServers webFarmServers) : Page<FileExplorerClientProperties>
 {
     /// <summary>
     /// Permissions a storage provider's <see cref="IExternalStorageProvider.PermissionName"/> may not reuse.
@@ -60,6 +62,7 @@ public sealed class FileExplorerPage(
     public const string SEARCH = "Search";
     public const string GET_ASSEMBLIES = "GetAssemblies";
     public const string READ_CONTENT = "ReadContent";
+    public const string GET_INSTANCES = "GetInstances";
 
     public const string STORAGE_GET_ACCOUNT = "StorageGetAccount";
     public const string STORAGE_SCAN = "StorageScan";
@@ -77,6 +80,7 @@ public sealed class FileExplorerPage(
     private readonly FileDownloadTickets downloadTickets = downloadTickets;
     private readonly IHttpContextAccessor httpContextAccessor = httpContextAccessor;
     private readonly IOptionsMonitor<FileExplorerOptions> options = options;
+    private readonly IWebFarmServers webFarmServers = webFarmServers;
 
     public override async Task<FileExplorerClientProperties> ConfigureTemplateProperties(FileExplorerClientProperties properties)
     {
@@ -90,6 +94,7 @@ public sealed class FileExplorerPage(
         var limits = FileSearchLimitsSnapshot.From(current.Search);
         var contentLimits = FileContentLimitsSnapshot.From(current.Content);
         properties.Roots = fileExplorer.GetRoots();
+        properties.InstanceLocalFilesHidden = !current.InstanceLocalFiles;
         properties.IsSaaS = environment.IsSaaS;
         properties.SearchLimits = new SearchLimitsDto(limits.MaxResults, limits.MaxDepth, limits.MaxEntriesScanned,
             (int)limits.Timeout.TotalSeconds, limits.MaxPatternLength, limits.PageSize);
@@ -109,7 +114,21 @@ public sealed class FileExplorerPage(
     public Task<ICommandResponse> ListChildren(ListChildrenParams args, CancellationToken cancellationToken)
     {
         EnsureEnabled();
-        return Task.FromResult<ICommandResponse>(ResponseFrom(fileExplorer.ListChildren(args.RootId, args.Path, args.Cursor, cancellationToken)));
+        // Server name: the client compares it with the instances poll (a command and the poll can hit different instances).
+        var listed = fileExplorer.ListChildren(args.RootId, args.Path, args.Cursor, cancellationToken);
+        var result = listed with { ServerName = webFarmServers.CurrentServerName };
+        return Task.FromResult<ICommandResponse>(ResponseFrom(result));
+    }
+
+    /// <summary>
+    /// Web farm server that answered and the active servers. Polled by the client for the server banner and switch notice;
+    /// labels only, never used to hide roots.
+    /// </summary>
+    [PageCommand(CommandName = GET_INSTANCES, Permission = SystemPermissions.VIEW)]
+    public async Task<ICommandResponse> GetInstances(CancellationToken cancellationToken)
+    {
+        EnsureEnabled();
+        return ResponseFrom(new WebFarmInstancesResult(webFarmServers.CurrentServerName, await webFarmServers.GetActive(cancellationToken)));
     }
 
     [PageCommand(CommandName = GET_DETAILS, Permission = SystemPermissions.VIEW)]
@@ -338,6 +357,12 @@ public class FileExplorerClientProperties : TemplateClientProperties
     public bool Enabled { get; set; }
     public bool IsSaaS { get; set; }
     public IReadOnlyList<RootDto> Roots { get; set; } = [];
+
+    /// <summary>
+    /// <c>KenticoLabsFileExplorer:InstanceLocalFiles</c> is <c>false</c>: instance-only roots are left out of <see cref="Roots"/>.
+    /// </summary>
+    public bool InstanceLocalFilesHidden { get; set; }
+
     public SearchLimitsDto? SearchLimits { get; set; }
     public ContentLimitsDto? ContentLimits { get; set; }
 

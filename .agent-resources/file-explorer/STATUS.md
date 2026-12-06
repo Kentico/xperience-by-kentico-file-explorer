@@ -1,6 +1,6 @@
 # File Explorer port – status
 
-Slice 1 (straight port) and slice 2 (package shape: D4, D7.1, D3, D6; `implementation-spec-2.md`) done, not committed. Source: Community Portal commit `825f7d657`.
+Slices 1 and 2 done and committed. Slice 3 (D7.2–7.5 multiple instances; `implementation-spec-3.md`) implemented, not committed. Source: Community Portal commit `825f7d657`.
 
 | Part | State |
 | --- | --- |
@@ -16,9 +16,12 @@ Open checks:
 
 - CI workflow run with Azurite not run yet (only local).
 - Base-only install (no add-on) not checked at runtime: no storage tab, no storage permission (unit-tested only).
-- Nothing committed (slices 1 and 2).
+- `InstanceLocalFiles: false` notice has no e2e (needs config); unit-tested.
+- Web farm banner checked only with stubbed `GetInstances` (multi-instance not supported locally); real multi-instance/SaaS not checked. SaaS server name format unknown.
 - Screenshot `images/screenshots/admin-file-explorer.png` shows the local full path of the content root.
 
 Pending decisions: none open. See `PLAN.md`.
 
-Planned: D7.2–7.5 (`InstanceLocalFiles`, web farm server banner/switch notice via 10 s poll, starting with a web farm API spike, local delete wording, "Multiple instances" docs; instance-only roots rule covers network shares); network share add-on (D9). See `PLAN.md`.
+Slice 3: `InstanceLocalFiles` option (hides instance-only roots, server refuses them); `GetInstances` command (`IWebFarmServers`, Healthy/Transitioning servers) polled every 10 s; banner, server list, switch notice (reloads instance-local levels); delete dialog instance-only line; usage guide "Multiple instances". Unit tests 372 pass; e2e web farm spec (stubbed) passes.
+
+Planned: network share add-on (D9). See `PLAN.md`.

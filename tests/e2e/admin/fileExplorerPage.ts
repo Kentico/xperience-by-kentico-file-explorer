@@ -141,6 +141,21 @@ export class FileExplorerPage {
       .getByRole("button", { name: "Delete", exact: true });
   }
 
+  /** Web farm banner (more than one active server): data-server, data-count. */
+  instanceBanner(): Locator {
+    return this.page.getByTestId("file-explorer-instance-banner");
+  }
+
+  /** Notice after the page started talking to another web farm server: data-server. */
+  instanceSwitched(): Locator {
+    return this.page.getByTestId("file-explorer-instance-switched");
+  }
+
+  /** Delete dialog line for a file that exists only on this instance (more than one active server). */
+  deleteInstanceOnly(): Locator {
+    return this.page.getByTestId("file-explorer-delete-instance-only");
+  }
+
   /** Header mode: data-mode = delete | read-only. */
   mode(): Locator {
     return this.page.getByTestId("file-explorer-mode");
