@@ -1,6 +1,6 @@
 # File Explorer port – status
 
-Slices 1 and 2 done and committed. Slice 3 (D7.2–7.5 multiple instances; `implementation-spec-3.md`) implemented, not committed. Source: Community Portal commit `825f7d657`.
+Slices 1, 2 and 3 (D7.2–7.5 multiple instances; `implementation-spec-3.md`) done and committed. Source: Community Portal commit `825f7d657`.
 
 | Part | State |
 | --- | --- |
@@ -18,7 +18,7 @@ Open checks:
 - Base-only install (no add-on) not checked at runtime: no storage tab, no storage permission (unit-tested only).
 - `InstanceLocalFiles: false` notice has no e2e (needs config); unit-tested.
 - Web farm banner checked only with stubbed `GetInstances` (multi-instance not supported locally); real multi-instance/SaaS not checked. SaaS server name format unknown.
-- Screenshot `images/screenshots/admin-file-explorer.png` shows the local full path of the content root.
+- Screenshot `images/screenshots/admin-file-explorer.png` shows the local full path of the content root. README also shows `admin-file-explorer-azure-storage.png` (Azurite sample items, captured by `npm run screenshots`).
 
 Pending decisions: none open. See `PLAN.md`.
 

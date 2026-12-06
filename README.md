@@ -20,6 +20,10 @@ Features:
 - Permissions per action (View, View sensitive contents, Delete files; Browse Azure storage with the add-on), checked on the server
 - Audit events for sensitive views, downloads and deletes, with an optional event log handler
 
+Azure storage tab (Azure storage add-on): containers and blobs, with blobs no registered path maps marked "unmapped".
+
+![File Explorer Azure storage tab](./images/screenshots/admin-file-explorer-azure-storage.png)
+
 Limitations:
 
 - With several instances, download links work across instances only when they share the ASP.NET Core Data Protection key ring.
