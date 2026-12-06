@@ -16,7 +16,9 @@ Each step ends on its completion criterion. Run from the repository root.
 - Mailpit, shared by every project on the machine: if nothing listens on port 1025, start one:
   `docker run -d --name mailpit --restart unless-stopped -p 1025:1025 -p 8025:8025 axllent/mailpit`
 
-Done when both versions match, the SQL Server accepts connections, and <http://localhost:8025> responds.
+- Docker for Azurite (Azure Storage emulator): `aspire run` starts it on port 10000; DancingGoat's Development settings and the Azure storage e2e tests use it. Without Aspire: `docker run -d --rm --name azurite -p 10000:10000 mcr.microsoft.com/azure-storage/azurite:3.38.0 azurite-blob --blobHost 0.0.0.0`
+
+Done when both versions match, the SQL Server accepts connections, <http://localhost:8025> responds, and `docker version` works.
 
 ## 2. Get the license
 
@@ -43,7 +45,7 @@ Done when the script exits 0 and `git status --short` is empty: neither `appsett
 
 ## 5. Offer Aspire
 
-If `aspire --version` fails, tell the user to [install the Aspire CLI](https://aspire.dev/get-started/install-cli/) (the `aspire` MCP server needs it too) and use `dotnet run --project examples/DancingGoat` until then. If it is installed, tell the user `aspire run` starts DancingGoat and the admin client dev server together, using the database from step 4 and the Mailpit from step 1. Mention that `aspire agent init` installs Aspire's agent skills but also adds Aspire telemetry hooks to their global agent settings unless `ASPIRE_CLI_TELEMETRY_OPTOUT=true` is set; run it only if the user asks. Done when the user has been told.
+If `aspire --version` fails, tell the user to [install the Aspire CLI](https://aspire.dev/get-started/install-cli/) (the `aspire` MCP server needs it too) and use `dotnet run --project examples/DancingGoat` until then. If it is installed, tell the user `aspire run` starts DancingGoat, the admin client dev server, and Azurite (Docker) together, using the database from step 4 and the Mailpit from step 1. Mention that `aspire agent init` installs Aspire's agent skills but also adds Aspire telemetry hooks to their global agent settings unless `ASPIRE_CLI_TELEMETRY_OPTOUT=true` is set; run it only if the user asks. Done when the user has been told.
 
 ## 6. Verify
 

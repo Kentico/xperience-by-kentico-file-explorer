@@ -95,6 +95,10 @@ appsettings.*.local.json
 App_Data/*.mdf
 App_Data/*.ldf
 
+# Kentico.Xperience.AzureStorage local cache and temp copies of blobs (DancingGoat maps a test path to Azurite)
+**/App_Data/AzureCache/
+**/App_Data/AzureTemp/
+
 # =========================
 # Windows detritus
 # =========================

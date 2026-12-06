@@ -6,9 +6,9 @@ using Kentico.Xperience.Labs.FileExplorer;
 using Kentico.Xperience.Labs.FileExplorer.Configuration;
 using Kentico.Xperience.Labs.FileExplorer.Diagnostics;
 using Kentico.Xperience.Labs.FileExplorer.Download;
+using Kentico.Xperience.Labs.FileExplorer.ExternalStorage;
 using Kentico.Xperience.Labs.FileExplorer.FileSystem;
 using Kentico.Xperience.Labs.FileExplorer.Search;
-using Kentico.Xperience.Labs.FileExplorer.StorageAccount;
 using Kentico.Xperience.Labs.FileExplorer.UIPages;
 
 using Microsoft.AspNetCore.Http;
@@ -33,7 +33,7 @@ namespace Kentico.Xperience.Labs.FileExplorer.UIPages;
 [UIEvaluatePermission(SystemPermissions.VIEW)]
 public sealed class FileExplorerPage(
     IFileExplorerService fileExplorer,
-    IStorageAccountService storageAccount,
+    IExternalStorageService externalStorage,
     IAssemblyVersionProvider assemblyVersions,
     IFileExplorerEnvironment environment,
     IUIPermissionEvaluator permissionEvaluator,
@@ -42,6 +42,15 @@ public sealed class FileExplorerPage(
     IHttpContextAccessor httpContextAccessor,
     IOptionsMonitor<FileExplorerOptions> options) : Page<FileExplorerClientProperties>
 {
+    /// <summary>
+    /// Permissions a storage provider's <see cref="IExternalStorageProvider.PermissionName"/> may not reuse.
+    /// </summary>
+    private static readonly HashSet<string> reservedPermissions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        SystemPermissions.VIEW, SystemPermissions.CREATE, SystemPermissions.UPDATE, SystemPermissions.DELETE,
+        FileExplorerPermissions.VIEW_SENSITIVE_CONTENTS, FileExplorerPermissions.DELETE_FILES,
+    };
+
     public const string PREPARE_DOWNLOAD = "PrepareDownload";
     public const string DELETE_FILE = "DeleteFile";
 
@@ -57,10 +66,10 @@ public sealed class FileExplorerPage(
     public const string STORAGE_GET_DETAILS = "StorageGetDetails";
     public const string STORAGE_READ_CONTENT = "StorageReadContent";
     public const string STORAGE_PREPARE_DOWNLOAD = "StoragePrepareDownload";
-    public const string STORAGE_DELETE_BLOB = "StorageDeleteBlob";
+    public const string STORAGE_DELETE_ITEM = "StorageDeleteItem";
 
     private readonly IFileExplorerService fileExplorer = fileExplorer;
-    private readonly IStorageAccountService storageAccount = storageAccount;
+    private readonly IExternalStorageService externalStorage = externalStorage;
     private readonly IAssemblyVersionProvider assemblyVersions = assemblyVersions;
     private readonly IFileExplorerEnvironment environment = environment;
     private readonly IUIPermissionEvaluator permissionEvaluator = permissionEvaluator;
@@ -91,8 +100,7 @@ public sealed class FileExplorerPage(
         properties.CanDeleteFiles = await CanDelete();
         properties.DeleteEnabled = current.Delete.Enabled;
         properties.MaxDownloadBytes = FileExplorerService.ClampDownloadBytes(current.Download?.MaxBytes);
-        properties.CanBrowseStorageAccount = await CanBrowseStorageAccount();
-        properties.StorageAccountConfigured = properties.CanBrowseStorageAccount && storageAccount.IsConfigured;
+        properties.StorageProviders = await VisibleStorageProviders();
 
         return properties;
     }
@@ -151,7 +159,7 @@ public sealed class FileExplorerPage(
     /// <summary>
     /// First step of a download (page commands return JSON, so the file is streamed by <see cref="FileExplorerDownloadController"/>).
     /// Same rule as viewing: View for regular files, View sensitive contents for sensitive ones, evaluated here on every call.
-    /// Returns the URL of a one-time ticket (60 s, this user only). The controller repeats every file check and audits the download.
+    /// Returns the URL of a ticket (60 s, this user only, reusable until it expires). The controller repeats every file check and audits the download.
     /// </summary>
     [PageCommand(CommandName = PREPARE_DOWNLOAD, Permission = SystemPermissions.VIEW)]
     public async Task<ICommandResponse> PrepareDownload(PathParams args)
@@ -166,12 +174,7 @@ public sealed class FileExplorerPage(
             return ResponseFrom(new PrepareDownloadResult(null, null, null, check.Error));
         }
 
-        string? token = downloadTickets.Issue(viewer.UserID, viewer.UserName, file.RootId, file.Path, viewer.CanViewSensitive);
-        if (token is null)
-        {
-            return ResponseFrom(new PrepareDownloadResult(null, null, null, FileExplorerError.TooManyDownloads));
-        }
-
+        string token = downloadTickets.Issue(viewer.UserID, viewer.UserName, file.RootId, file.Path, viewer.CanViewSensitive);
         return ResponseFrom(new PrepareDownloadResult(DownloadUrl(token), file.Name, file.Size, null));
     }
 
@@ -195,86 +198,118 @@ public sealed class FileExplorerPage(
     }
 
     /// <summary>
-    /// Storage account tab: containers and registered path mappings. Every storage command needs Browse storage account
-    /// (attribute) and View (checked here), on every call.
+    /// External storage tab: containers and registered path mappings. Every storage command needs View and the provider's permission
+    /// (<see cref="IExternalStorageProvider.PermissionName"/>), checked in code on every call (<see cref="EnsureStorageAccess"/>):
+    /// a fixed attribute permission can't name a provider's permission.
     /// </summary>
-    [PageCommand(CommandName = STORAGE_GET_ACCOUNT, Permission = FileExplorerPermissions.BROWSE_STORAGE_ACCOUNT)]
-    public async Task<ICommandResponse> StorageGetAccount(CancellationToken cancellationToken)
+    [PageCommand(CommandName = STORAGE_GET_ACCOUNT, Permission = SystemPermissions.VIEW)]
+    public async Task<ICommandResponse> StorageGetAccount(StorageProviderParams args, CancellationToken cancellationToken)
     {
-        await EnsureStorageAccess();
-        return ResponseFrom(await storageAccount.GetAccount(cancellationToken));
+        var provider = await EnsureStorageAccess(args.ProviderId);
+        return ResponseFrom(await externalStorage.GetAccount(provider.Id, cancellationToken));
     }
 
-    [PageCommand(CommandName = STORAGE_SCAN, Permission = FileExplorerPermissions.BROWSE_STORAGE_ACCOUNT)]
+    [PageCommand(CommandName = STORAGE_SCAN, Permission = SystemPermissions.VIEW)]
     public async Task<ICommandResponse> StorageScan(StorageScanParams args, CancellationToken cancellationToken)
     {
-        await EnsureStorageAccess();
-        return ResponseFrom(await storageAccount.Scan(args.Container, args.Prefix, args.Token, cancellationToken));
+        var provider = await EnsureStorageAccess(args.ProviderId);
+        return ResponseFrom(await externalStorage.Scan(provider.Id, args.Container, args.Prefix, args.Token, cancellationToken));
     }
 
-    [PageCommand(CommandName = STORAGE_GET_DETAILS, Permission = FileExplorerPermissions.BROWSE_STORAGE_ACCOUNT)]
-    public async Task<ICommandResponse> StorageGetDetails(StorageBlobParams args, CancellationToken cancellationToken)
+    [PageCommand(CommandName = STORAGE_GET_DETAILS, Permission = SystemPermissions.VIEW)]
+    public async Task<ICommandResponse> StorageGetDetails(StorageItemParams args, CancellationToken cancellationToken)
     {
-        await EnsureStorageAccess();
-        return ResponseFrom(await storageAccount.GetDetails(args.Container, args.Name, cancellationToken));
+        var provider = await EnsureStorageAccess(args.ProviderId);
+        return ResponseFrom(await externalStorage.GetDetails(provider.Id, args.Container, args.Name, cancellationToken));
     }
 
     /// <summary>
-    /// Blob contents. Same rule as files: sensitive blobs need View sensitive contents (evaluated here) and are audited.
+    /// Item contents. Same rule as files: sensitive items need View sensitive contents (evaluated here) and are audited.
     /// </summary>
-    [PageCommand(CommandName = STORAGE_READ_CONTENT, Permission = FileExplorerPermissions.BROWSE_STORAGE_ACCOUNT)]
-    public async Task<ICommandResponse> StorageReadContent(StorageBlobParams args, CancellationToken cancellationToken)
+    [PageCommand(CommandName = STORAGE_READ_CONTENT, Permission = SystemPermissions.VIEW)]
+    public async Task<ICommandResponse> StorageReadContent(StorageItemParams args, CancellationToken cancellationToken)
     {
-        await EnsureStorageAccess();
+        var provider = await EnsureStorageAccess(args.ProviderId);
         var user = await userAccessor.Get();
         var viewer = new FileExplorerUser(user?.UserID ?? 0, user?.UserName ?? "", await CanViewSensitive());
-        return ResponseFrom(await storageAccount.ReadContent(args.Container, args.Name, viewer, cancellationToken));
+        return ResponseFrom(await externalStorage.ReadContent(provider.Id, args.Container, args.Name, viewer, cancellationToken));
     }
 
     /// <summary>
-    /// Like <see cref="PrepareDownload"/>, for an unmapped blob. The ticket carries the container; the controller repeats the blob checks.
+    /// Like <see cref="PrepareDownload"/>, for an unmapped item. The ticket carries the provider id and container; the controller repeats
+    /// the item checks.
     /// </summary>
-    [PageCommand(CommandName = STORAGE_PREPARE_DOWNLOAD, Permission = FileExplorerPermissions.BROWSE_STORAGE_ACCOUNT)]
-    public async Task<ICommandResponse> StoragePrepareDownload(StorageBlobParams args, CancellationToken cancellationToken)
+    [PageCommand(CommandName = STORAGE_PREPARE_DOWNLOAD, Permission = SystemPermissions.VIEW)]
+    public async Task<ICommandResponse> StoragePrepareDownload(StorageItemParams args, CancellationToken cancellationToken)
     {
-        await EnsureStorageAccess();
+        var provider = await EnsureStorageAccess(args.ProviderId);
         var user = await userAccessor.Get() ?? throw new ForbiddenAccessException();
         var viewer = new FileExplorerUser(user.UserID, user.UserName ?? "", await CanViewSensitive());
-        var check = await storageAccount.CheckDownload(args.Container, args.Name, viewer, cancellationToken);
+        var check = await externalStorage.CheckDownload(provider.Id, args.Container, args.Name, viewer, cancellationToken);
         if (check.File is not { } file)
         {
             return ResponseFrom(new PrepareDownloadResult(null, null, null, check.Error));
         }
 
-        string? token = downloadTickets.Issue(viewer.UserID, viewer.UserName, file.RootId, file.Path, viewer.CanViewSensitive, args.Container);
-        return token is null
-            ? ResponseFrom(new PrepareDownloadResult(null, null, null, FileExplorerError.TooManyDownloads))
-            : ResponseFrom(new PrepareDownloadResult(DownloadUrl(token), file.Name, file.Size, null));
+        string token = downloadTickets.Issue(viewer.UserID, viewer.UserName, file.RootId, file.Path, viewer.CanViewSensitive, args.Container,
+            provider.Id);
+        return ResponseFrom(new PrepareDownloadResult(DownloadUrl(token), file.Name, file.Size, null));
     }
 
     /// <summary>
-    /// Deletes one unmapped blob. Needs Browse storage account (attribute), View and Delete files (checked here); the service applies
-    /// the kill switch, lists and sensitive rule, and audits the delete.
+    /// Deletes one unmapped item. Needs View and the provider's permission (checked here) and Delete files (passed to the service); the
+    /// service applies the kill switch, lists and sensitive rule, and audits the delete.
     /// </summary>
-    [PageCommand(CommandName = STORAGE_DELETE_BLOB, Permission = FileExplorerPermissions.BROWSE_STORAGE_ACCOUNT)]
-    public async Task<ICommandResponse> StorageDeleteBlob(StorageBlobParams args, CancellationToken cancellationToken)
+    [PageCommand(CommandName = STORAGE_DELETE_ITEM, Permission = SystemPermissions.VIEW)]
+    public async Task<ICommandResponse> StorageDeleteItem(StorageItemParams args, CancellationToken cancellationToken)
     {
-        await EnsureStorageAccess();
+        var provider = await EnsureStorageAccess(args.ProviderId);
         var user = await userAccessor.Get() ?? throw new ForbiddenAccessException();
         var actor = new FileExplorerUser(user.UserID, user.UserName ?? "", await CanViewSensitive(), await CanDelete());
-        return ResponseFrom(await storageAccount.DeleteBlob(args.Container, args.Name, actor, cancellationToken));
+        return ResponseFrom(await externalStorage.DeleteItem(provider.Id, args.Container, args.Name, actor, cancellationToken));
     }
 
-    private async Task EnsureStorageAccess()
+    /// <summary>
+    /// The provider with this id when the user has View and its permission; otherwise 403 (also for an unknown id).
+    /// </summary>
+    private async Task<IExternalStorageProvider> EnsureStorageAccess(string? providerId)
     {
         EnsureEnabled();
-        // The attribute checks Browse storage account; View is needed for everything in the app.
-        if (!(await permissionEvaluator.Evaluate(SystemPermissions.VIEW)).Succeeded
-            || !(await permissionEvaluator.Evaluate(FileExplorerPermissions.BROWSE_STORAGE_ACCOUNT)).Succeeded)
+        if (externalStorage.FindProvider(providerId) is not { } provider || !await CanBrowseStorage(provider))
         {
             throw new ForbiddenAccessException();
         }
+
+        return provider;
     }
+
+    /// <summary>
+    /// Providers the user may browse: View and the provider's permission. <see cref="IExternalStorageProvider.IsConfigured"/> is read
+    /// only for those.
+    /// </summary>
+    private async Task<IReadOnlyList<StorageProviderDto>> VisibleStorageProviders()
+    {
+        var visible = new List<StorageProviderDto>();
+        foreach (var provider in externalStorage.Providers)
+        {
+            if (await CanBrowseStorage(provider))
+            {
+                visible.Add(new StorageProviderDto(provider.Id, provider.DisplayName, provider.IsConfigured));
+            }
+        }
+
+        return visible;
+    }
+
+    /// <summary>
+    /// A provider must bring its own permission: blank names and the base page's permissions are refused, so a provider can't open its
+    /// storage to every viewer.
+    /// </summary>
+    private async Task<bool> CanBrowseStorage(IExternalStorageProvider provider) =>
+        !string.IsNullOrWhiteSpace(provider.PermissionName)
+        && !reservedPermissions.Contains(provider.PermissionName)
+        && (await permissionEvaluator.Evaluate(SystemPermissions.VIEW)).Succeeded
+        && (await permissionEvaluator.Evaluate(provider.PermissionName)).Succeeded;
 
     private string DownloadUrl(string token)
     {
@@ -282,8 +317,6 @@ public sealed class FileExplorerPage(
         return $"{pathBase}/{FileExplorerDownloadController.ROUTE}?t={Uri.EscapeDataString(token)}";
     }
 
-    private async Task<bool> CanBrowseStorageAccount() =>
-        (await permissionEvaluator.Evaluate(FileExplorerPermissions.BROWSE_STORAGE_ACCOUNT)).Succeeded;
 
     private async Task<bool> CanViewSensitive() =>
         (await permissionEvaluator.Evaluate(FileExplorerPermissions.VIEW_SENSITIVE_CONTENTS)).Succeeded;
@@ -319,25 +352,21 @@ public class FileExplorerClientProperties : TemplateClientProperties
     public bool CanDeleteFiles { get; set; }
 
     /// <summary>
-    /// <c>FileExplorer:Delete:Enabled</c>. UI hint; the server checks it on every delete.
+    /// <c>KenticoLabsFileExplorer:Delete:Enabled</c>. UI hint; the server checks it on every delete.
     /// </summary>
     public bool DeleteEnabled { get; set; }
 
     public long MaxDownloadBytes { get; set; }
 
     /// <summary>
-    /// Whether the user has Browse storage account (shows the Storage account tab). UI hint; the server checks it on every storage command.
+    /// External storage providers the user may browse (View + the provider's permission), one tab each; empty = no storage tab.
+    /// UI hint; the server checks the permission on every storage command.
     /// </summary>
-    public bool CanBrowseStorageAccount { get; set; }
-
-    /// <summary>
-    /// Whether this environment has an Azure storage account configured. Only filled for users with Browse storage account.
-    /// </summary>
-    public bool StorageAccountConfigured { get; set; }
+    public IReadOnlyList<StorageProviderDto> StorageProviders { get; set; } = [];
 }
 
 /// <summary>
-/// <paramref name="Url"/> streams the file once, for the same user, within 60 seconds.
+/// <paramref name="Url"/> streams the file for the same user within 60 seconds.
 /// </summary>
 public sealed record PrepareDownloadResult(string? Url, string? Name, long? Size, FileExplorerError? Error);
 

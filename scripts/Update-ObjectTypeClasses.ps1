@@ -25,7 +25,7 @@ param (
     [string]$Namespace = 'Kentico.Xperience.Labs.FileExplorer',
 
     # Output folder, relative to the repository root; one subfolder per class
-    [string]$OutputPath = 'src/Kentico.Xperience.Labs.FileExplorer/Classes'
+    [string]$OutputPath = 'src/Kentico.Xperience.Labs.FileExplorer.Admin/Classes'
 )
 
 $ErrorActionPreference = 'Stop'

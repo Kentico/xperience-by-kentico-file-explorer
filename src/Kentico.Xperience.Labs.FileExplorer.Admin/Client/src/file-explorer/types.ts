@@ -77,7 +77,7 @@ export interface FileDetails {
 }
 
 export interface PrepareDownloadResult {
-  /** One-time URL (this user, 60 s) that streams the file. */
+  /** Short-lived URL (this user, 60 s) that streams the file. */
   url: string | null;
   name: string | null;
   size: number | null;
@@ -233,13 +233,11 @@ export interface FileExplorerClientProperties {
   canViewSensitiveContents: boolean;
   /** UI hint: the server checks the Delete files permission on every delete. */
   canDeleteFiles: boolean;
-  /** UI hint: FileExplorer:Delete:Enabled, checked by the server on every delete. */
+  /** UI hint: KenticoLabsFileExplorer:Delete:Enabled, checked by the server on every delete. */
   deleteEnabled: boolean;
   maxDownloadBytes: number;
-  /** UI hint: Browse storage account (shows the Storage account tab); the server checks it on every storage command. */
-  canBrowseStorageAccount: boolean;
-  /** An Azure storage account is configured (only filled with Browse storage account). */
-  storageAccountConfigured: boolean;
+  /** UI hint: storages the user may browse, one tab each (empty = no storage tab); the server checks the permission on every storage command. */
+  storageProviders: StorageProviderInfo[];
 }
 
 /** What the attributes panel allows for the selected file (UI hints; the server decides). */
@@ -276,7 +274,7 @@ export function parentPath(path: string): string {
   return index < 0 ? "" : path.substring(0, index);
 }
 
-/** A file or blob the Download / Delete actions run on. The server checks everything again. */
+/** A file or external storage item the Download / Delete actions run on. The server checks everything again. */
 export interface ActionTarget {
   /** Stable identity (resets the actions' state when the target changes). */
   key: string;
@@ -288,7 +286,7 @@ export interface ActionTarget {
   locationLabel: string;
   /** Path shown in the confirm dialog. */
   locationPath: string;
-  /** Page command data (NodeRef for files, StorageBlobRef for blobs). */
+  /** Page command data (NodeRef for files, StorageItemRequest for storage items). */
   commandData: object;
   commands: { prepareDownload: string; deleteFile: string };
 }
@@ -299,7 +297,18 @@ export interface ContentRequest {
   data: object;
 }
 
-/* Storage account view (Azure Blob). */
+/* External storage views (one tab per provider: Azure Blob storage, S3, ...). "Container" = Azure container, S3 bucket, share
+   top-level folder; "item" = blob, object, file. */
+
+/** A storage the user may browse (View + the provider's permission). */
+export interface StorageProviderInfo {
+  /** Sent with every storage command. */
+  id: string;
+  /** Tab label. */
+  displayName: string;
+  /** This environment has an account for it. */
+  configured: boolean;
+}
 
 export interface StorageContainerInfo {
   name: string;
@@ -313,7 +322,7 @@ export interface StorageContainerInfo {
 export interface StorageMappingInfo {
   registeredPath: string;
   pathType: string;
-  /** Null when the path is not served from Azure Blob. */
+  /** Null when the path is not served from this storage. */
   container: string | null;
   prefix: string;
 }
@@ -324,7 +333,7 @@ export interface StorageAccountResult {
   containers: StorageContainerInfo[];
   containersTruncated: boolean;
   mappings: StorageMappingInfo[];
-  /** Registered paths CMS.IO's mapping could not be resolved for: blob deletes are refused while any exist. */
+  /** Registered paths CMS.IO's mapping could not be resolved for: item deletes are refused while any exist. */
   unresolvedPaths: string[];
   elapsedMs: number;
   error: ExplorerError | null;
@@ -339,14 +348,14 @@ export interface StoragePrefixGroup {
   mappedBytes: number;
 }
 
-export type BlobReason =
+export type ItemReason =
   "mapped" | "unusedContainer" | "noMapping" | "shadowed" | "notAddressable";
 
-export interface StorageBlobInfo {
+export interface StorageItemInfo {
   name: string;
   size: number | null;
   modifiedUtc: string | null;
-  reason: BlobReason;
+  reason: ItemReason;
   registeredPath: string | null;
 }
 
@@ -354,7 +363,7 @@ export interface StorageScanResult {
   container: string;
   prefix: string;
   containerUsed: boolean;
-  blobsScanned: number;
+  itemsScanned: number;
   hiddenSkipped: number;
   mappedCount: number;
   mappedBytes: number;
@@ -362,16 +371,22 @@ export interface StorageScanResult {
   unmappedBytes: number;
   groups: StoragePrefixGroup[];
   moreGroups: number;
-  blobs: StorageBlobInfo[];
-  moreBlobs: number;
+  items: StorageItemInfo[];
+  moreItems: number;
   stoppedBy: string | null;
-  /** SDK continuation token: continues a scan that stopped at a limit. */
+  /** Provider continuation token: continues a scan that stopped at a limit. */
   nextToken: string | null;
   elapsedMs: number;
   error: ExplorerError | null;
 }
 
-export interface StorageBlobDetails {
+/** Provider-specific attribute of an item (e.g. Azure blob type, access tier). */
+export interface StorageItemAttribute {
+  label: string;
+  value: string;
+}
+
+export interface StorageItemDetails {
   container: string;
   name: string;
   fileName: string;
@@ -379,27 +394,37 @@ export interface StorageBlobDetails {
   contentType: string | null;
   createdUtc: string | null;
   modifiedUtc: string | null;
-  accessTier: string | null;
-  blobType: string | null;
-  reason: BlobReason;
+  attributes: StorageItemAttribute[];
+  reason: ItemReason;
   registeredPath: string | null;
   contentKind: ContentKind;
   sensitiveBy: string | null;
   deleteDisabledBy: string | null;
 }
 
-export interface StorageBlobDetailsResult {
-  details: StorageBlobDetails | null;
+export interface StorageItemDetailsResult {
+  details: StorageItemDetails | null;
   elapsedMs: number;
   error: ExplorerError | null;
 }
 
-export interface StorageBlobRef {
+/** An item within one provider's tab. */
+export interface StorageItemRef {
   container: string;
   name: string;
 }
 
+/** Page command data for single-item commands. */
+export interface StorageItemRequest extends StorageItemRef {
+  providerId: string;
+}
+
+export interface StorageAccountRequest {
+  providerId: string;
+}
+
 export interface StorageScanRequest {
+  providerId: string;
   container: string;
   prefix: string;
   token: string | null;
@@ -411,5 +436,5 @@ export const storageCommandNames = {
   getDetails: "StorageGetDetails",
   readContent: "StorageReadContent",
   prepareDownload: "StoragePrepareDownload",
-  deleteBlob: "StorageDeleteBlob",
+  deleteItem: "StorageDeleteItem",
 } as const;

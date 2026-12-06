@@ -66,7 +66,7 @@ function deleteHint(state: DeleteState): string | undefined {
   }
 }
 
-/** Starts a browser download from a same-origin one-time URL (served as an attachment). */
+/** Starts a browser download from a same-origin short-lived URL (served as an attachment). */
 function startDownload(url: string, name: string) {
   const link = document.createElement("a");
   link.href = url;
@@ -78,7 +78,7 @@ function startDownload(url: string, name: string) {
 }
 
 /**
- * Download and Delete for one file or storage account blob (not folders, not links). Buttons reflect the permissions as UI hints;
+ * Download and Delete for one file or external storage item (not folders, not links). Buttons reflect the permissions as UI hints;
  * the server checks everything again and returns a fixed error message when it refuses.
  */
 export const FileActions = ({

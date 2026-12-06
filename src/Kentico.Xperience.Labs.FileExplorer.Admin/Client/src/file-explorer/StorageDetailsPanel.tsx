@@ -11,18 +11,19 @@ import { FileActions } from "./FileActions";
 import { formatBytes, formatCount, formatDate, formatMs } from "./format";
 import type { ScanState, StorageSelection } from "./StorageTree";
 import {
-  type BlobReason,
+  type ItemReason,
   type ContentLimits,
   type FilePermissions,
   type StorageAccountResult,
-  type StorageBlobDetails,
-  type StorageBlobDetailsResult,
-  type StorageBlobRef,
+  type StorageItemDetails,
+  type StorageItemDetailsResult,
+  type StorageItemRef,
+  type StorageItemRequest,
   storageCommandNames,
 } from "./types";
 import { useExplorerCommand } from "./useExplorerCommand";
 
-export const reasonLabels: Record<BlobReason, string> = {
+export const reasonLabels: Record<ItemReason, string> = {
   mapped: "Mapped (in the Files tab)",
   unusedContainer: "Container not used by any mapping",
   noMapping: "No mapping covers this prefix",
@@ -47,18 +48,21 @@ const Row = ({
 );
 
 interface StorageDetailsPanelProps {
+  /** Sent with every item command. */
+  providerId: string;
+  displayName: string;
   selected: StorageSelection | null;
   account: StorageAccountResult | null;
   scans: Partial<Record<string, ScanState>>;
   canViewSensitive: boolean;
   contentLimits: ContentLimits | null;
   permissions: FilePermissions;
-  /** True while the viewer shows the selected blob. */
+  /** True while the viewer shows the selected item. */
   viewing: boolean;
-  OnView: (ref: StorageBlobRef) => void;
-  /** The selected blob's details loaded: the blob to open in the viewer, or null when it doesn't open on selection. */
-  OnBlobLoaded: (viewable: StorageBlobRef | null) => void;
-  OnDeleted: (ref: StorageBlobRef) => void;
+  OnView: (ref: StorageItemRef) => void;
+  /** The selected item's details loaded: the item to open in the viewer, or null when it doesn't open on selection. */
+  OnItemLoaded: (viewable: StorageItemRef | null) => void;
+  OnDeleted: (ref: StorageItemRef) => void;
 }
 
 const Panel = ({
@@ -77,20 +81,22 @@ const Panel = ({
   </section>
 );
 
-/** Attributes of the selected account, container, folder or blob, like the Files tab's details panel. */
+/** Attributes of the selected account, container, folder or item, like the Files tab's details panel. */
 export const StorageDetailsPanel = (props: StorageDetailsPanelProps) => {
   const selected = props.selected;
   if (!selected) {
     return (
       <Panel state="empty">
         <p className="file-explorer__muted">
-          Select a container, folder or blob to see its attributes.
+          Select a container, folder or item to see its attributes.
         </p>
       </Panel>
     );
   }
   if (selected.kind === "account") {
-    return <AccountDetails account={props.account} />;
+    return (
+      <AccountDetails displayName={props.displayName} account={props.account} />
+    );
   }
   if (selected.kind === "folder") {
     return (
@@ -103,22 +109,26 @@ export const StorageDetailsPanel = (props: StorageDetailsPanelProps) => {
     );
   }
   return (
-    <BlobDetails
-      blob={{ container: selected.container, name: selected.name }}
+    <ItemDetails
+      providerId={props.providerId}
+      displayName={props.displayName}
+      item={{ container: selected.container, name: selected.name }}
       canViewSensitive={props.canViewSensitive}
       contentLimits={props.contentLimits}
       permissions={props.permissions}
       viewing={props.viewing}
       OnView={props.OnView}
-      OnLoaded={props.OnBlobLoaded}
+      OnLoaded={props.OnItemLoaded}
       OnDeleted={props.OnDeleted}
     />
   );
 };
 
 const AccountDetails = ({
+  displayName,
   account,
 }: {
+  displayName: string;
   account: StorageAccountResult | null;
 }) => {
   if (!account) {
@@ -136,14 +146,14 @@ const AccountDetails = ({
     <Panel state="loaded">
       <header className="file-explorer__panel-header">
         <h3 className="file-explorer__title">
-          {account.accountName ?? "Storage account"}
+          {account.accountName ?? displayName}
         </h3>
         <span className="file-explorer__meta">
           Loaded in {formatMs(account.elapsedMs)}
         </span>
       </header>
       <dl className="file-explorer__attributes">
-        <Row label="Type" value="Azure Blob storage account" />
+        <Row label="Type" value={`${displayName} account`} />
         <Row
           label="Containers"
           value={`${formatCount(account.containers.length)}${account.containersTruncated ? " (list cut off)" : ""}`}
@@ -152,7 +162,7 @@ const AccountDetails = ({
         {account.unresolvedPaths.length > 0 && (
           <Row
             label="Unresolved paths"
-            value={`${formatCount(account.unresolvedPaths.length)} (blob delete off)`}
+            value={`${formatCount(account.unresolvedPaths.length)} (item delete off)`}
           />
         )}
         {missing > 0 && (
@@ -165,7 +175,7 @@ const AccountDetails = ({
       </dl>
       <ul className="file-explorer__notes">
         <li>
-          Mapped blobs are only counted here: browse them in the Files tab.
+          Mapped items are only counted here: browse them in the Files tab.
         </li>
         <li>Results are live: nothing is cached on the server.</li>
       </ul>
@@ -189,11 +199,11 @@ const AccountDetails = ({
           />
           <Row
             label="Container / prefix"
-            value="Where CMS.IO stores the path's files. Blobs there are mapped (Files tab)."
+            value="Where CMS.IO stores the path's files. Items there are mapped (Files tab)."
           />
           <Row
-            label="Not Azure Blob"
-            value="The path is on local disk here, not in this account."
+            label="Not in this storage"
+            value="The path is on local disk (or another storage) here, not in this account."
           />
         </dl>
       </section>
@@ -266,7 +276,7 @@ const FolderDetails = ({
               label="Mapped"
               value={`${formatCount(scan.mappedCount)} · ${formatBytes(scan.mappedBytes)}`}
             />
-            <Row label="Blobs scanned" value={formatCount(scan.blobsScanned)} />
+            <Row label="Items scanned" value={formatCount(scan.itemsScanned)} />
             {scan.hiddenSkipped > 0 && (
               <Row label="Hidden" value={formatCount(scan.hiddenSkipped)} />
             )}
@@ -282,8 +292,10 @@ const FolderDetails = ({
   );
 };
 
-const BlobDetails = ({
-  blob,
+const ItemDetails = ({
+  providerId,
+  displayName,
+  item,
   canViewSensitive,
   contentLimits,
   permissions,
@@ -292,19 +304,21 @@ const BlobDetails = ({
   OnLoaded: onLoaded,
   OnDeleted: onDeleted,
 }: {
-  blob: StorageBlobRef;
+  providerId: string;
+  displayName: string;
+  item: StorageItemRef;
   canViewSensitive: boolean;
   contentLimits: ContentLimits | null;
   permissions: FilePermissions;
   viewing: boolean;
-  OnView: (ref: StorageBlobRef) => void;
-  OnLoaded: (viewable: StorageBlobRef | null) => void;
-  OnDeleted: (ref: StorageBlobRef) => void;
+  OnView: (ref: StorageItemRef) => void;
+  OnLoaded: (viewable: StorageItemRef | null) => void;
+  OnDeleted: (ref: StorageItemRef) => void;
 }) => {
   const run = useExplorerCommand();
-  const [result, setResult] = useState<StorageBlobDetailsResult | null>(null);
+  const [result, setResult] = useState<StorageItemDetailsResult | null>(null);
   const [loading, setLoading] = useState(false);
-  const { container, name } = blob;
+  const { container, name } = item;
   // Latest callback without re-running the details load when it changes.
   const onLoadedRef = useRef(onLoaded);
   useLayoutEffect(() => {
@@ -316,9 +330,9 @@ const BlobDetails = ({
     // eslint-disable-next-line react-hooks/set-state-in-effect -- loading state resets when the request changes; the fetch is async and aborted on cleanup
     setLoading(true);
     setResult(null);
-    run<StorageBlobDetailsResult, StorageBlobRef>(
+    run<StorageItemDetailsResult, StorageItemRequest>(
       storageCommandNames.getDetails,
-      { container, name },
+      { providerId, container, name },
       controller,
     )
       .then((response) => {
@@ -327,7 +341,7 @@ const BlobDetails = ({
         }
         setResult(response ?? null);
         setLoading(false);
-        // Like the Files tab: viewable blobs open on selection; sensitive ones wait for the button (every view is audited).
+        // Like the Files tab: viewable items open on selection; sensitive ones wait for the button (every view is audited).
         const d = response?.details;
         onLoadedRef.current(
           d && !response.error && !d.sensitiveBy && d.contentKind !== "none"
@@ -344,7 +358,7 @@ const BlobDetails = ({
     return () => {
       controller.abort();
     };
-  }, [run, container, name]);
+  }, [run, providerId, container, name]);
 
   if (loading && !result) {
     return (
@@ -354,12 +368,12 @@ const BlobDetails = ({
     );
   }
 
-  const d: StorageBlobDetails | null = result?.details ?? null;
+  const d: StorageItemDetails | null = result?.details ?? null;
   if (!result || result.error || !d) {
     return (
       <Panel state="error">
         <p className="file-explorer__error">
-          {result?.error?.message ?? "The blob could not be loaded."}
+          {result?.error?.message ?? "The item could not be loaded."}
         </p>
       </Panel>
     );
@@ -383,7 +397,7 @@ const BlobDetails = ({
       </header>
       <dl className="file-explorer__attributes">
         <Row label="Container" value={d.container} />
-        <Row label="Blob name" value={<code>{d.name}</code>} />
+        <Row label="Item name" value={<code>{d.name}</code>} />
         <Row
           label="Why unmapped"
           value={
@@ -398,9 +412,10 @@ const BlobDetails = ({
         <Row label="Content type" value={d.contentType ?? "—"} />
         <Row label="Created" value={formatDate(d.createdUtc)} />
         <Row label="Modified" value={formatDate(d.modifiedUtc)} />
-        <Row label="Blob type" value={d.blobType ?? "—"} />
-        <Row label="Access tier" value={d.accessTier ?? "—"} />
-        <Row label="Storage provider" value="Azure Blob" />
+        {d.attributes.map((a) => (
+          <Row key={a.label} label={a.label} value={a.value} />
+        ))}
+        <Row label="Storage provider" value={displayName} />
       </dl>
 
       <section
@@ -412,7 +427,7 @@ const BlobDetails = ({
         <h4 className="file-explorer__subtitle">Contents</h4>
         {sensitive && (
           <p className="file-explorer__muted">
-            Sensitive blob (matches <code>{d.sensitiveBy}</code>). Viewing its
+            Sensitive item (matches <code>{d.sensitiveBy}</code>). Viewing its
             contents needs the <strong>View sensitive contents</strong>{" "}
             permission, and every view is audited.
           </p>
@@ -458,19 +473,19 @@ const BlobDetails = ({
       </section>
 
       <FileActions
-        key={`${d.container}|${d.name}`}
+        key={`${providerId}|${d.container}|${d.name}`}
         target={{
-          key: `${d.container}|${d.name}`,
+          key: `${providerId}|${d.container}|${d.name}`,
           name: d.fileName,
           size: d.size,
           sensitiveBy: d.sensitiveBy,
           deleteDisabledBy: d.deleteDisabledBy,
           locationLabel: `container ${d.container}`,
           locationPath: d.name,
-          commandData: ref,
+          commandData: { ...ref, providerId },
           commands: {
             prepareDownload: storageCommandNames.prepareDownload,
-            deleteFile: storageCommandNames.deleteBlob,
+            deleteFile: storageCommandNames.deleteItem,
           },
         }}
         permissions={permissions}

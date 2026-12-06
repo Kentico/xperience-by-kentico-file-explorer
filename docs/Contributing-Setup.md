@@ -81,7 +81,7 @@ Running the sample project requires an Xperience by Kentico database. AI agents 
 
 ### Run with Aspire
 
-[Aspire](https://aspire.dev) starts everything together: DancingGoat and the admin client dev server (Proxy mode), with a link to the Mailpit inbox. Install the [Aspire CLI](https://aspire.dev/get-started/install-cli/), then from the repository root:
+[Aspire](https://aspire.dev) starts everything together: DancingGoat, the admin client dev server (Proxy mode), and an [Azurite](https://learn.microsoft.com/azure/storage/common/storage-use-azurite) container (Azure Storage emulator), with a link to the Mailpit inbox. Install the [Aspire CLI](https://aspire.dev/get-started/install-cli/), then from the repository root:
 
 ```powershell
 aspire run
@@ -94,6 +94,12 @@ dotnet user-secrets set "Sql:UseExistingServer" false --project examples/AppHost
 ```
 
 Set `XPERIENCE_LICENSE_FILE` before `aspire run` to install the license into a new container database.
+
+Azurite needs Docker: Aspire starts it on `127.0.0.1:10000` (blob service, empty on every run), and DancingGoat waits for it. DancingGoat's Development and CI settings point the `CMSAzure*` settings at Azurite's well-known development account and map `~/App_Data/FileExplorerE2EAzure` to its `e2e-file-explorer` container, for the Azure storage tab and its e2e tests (CI runs Azurite as a service container). Without Aspire, start it yourself:
+
+```powershell
+docker run -d --rm --name azurite -p 10000:10000 mcr.microsoft.com/azure-storage/azurite:3.38.0 azurite-blob --blobHost 0.0.0.0
+```
 
 By default DancingGoat sends emails to the machine-wide Mailpit from [Email](#email), and the dashboard shows it as unhealthy when it isn't running. To start a Mailpit container for the run instead, set `Mail:UseExistingServer` to `false`:
 
@@ -153,7 +159,7 @@ Stop DancingGoat first (`dotnet run` builds it), then from the repository root:
 The script runs DancingGoat's code generator in development mode:
 
 ```powershell
-dotnet run -- --kxp-codegen --type Classes --include "KenticoLabsFileExplorer.*" --namespace "Kentico.Xperience.Labs.FileExplorer" --location "../../src/Kentico.Xperience.Labs.FileExplorer/Classes/{name}" --with-provider-class False --skip-confirmation
+dotnet run -- --kxp-codegen --type Classes --include "KenticoLabsFileExplorer.*" --namespace "Kentico.Xperience.Labs.FileExplorer" --location "../../src/Kentico.Xperience.Labs.FileExplorer.Admin/Classes/{name}" --with-provider-class False --skip-confirmation
 ```
 
 - `--include`: required. Development mode turns off the filter for every system module, so without it the generator writes all Xperience system classes (about 150) to the library.
@@ -216,7 +222,7 @@ Set once by a repository admin. Required for repositories in the Kentico organiz
 
 ## Releasing
 
-The package version comes from `VersionPrefix` and `VersionSuffix` in `Directory.Build.props`. A release is that version, published from `main`.
+The package version comes from `VersionPrefix` and `VersionSuffix` in `Directory.Build.props`. A release is that version, published from `main`. Both packages (`Kentico.Xperience.Labs.FileExplorer.Admin` and the `Kentico.Xperience.Labs.FileExplorer.AzureStorage.Admin` add-on) share it and are released together. Versions follow SemVer: base types the add-on uses (storage contracts, `FileExplorerApplicationPage`) change only in a major version.
 
 1. Set `VersionPrefix` to the new version. For a pre-release, set `VersionSuffix` to `prerelease-1` and raise the number for each further pre-release of the same version.
 1. Update the version matrix in `README.md` when the supported Xperience versions change.

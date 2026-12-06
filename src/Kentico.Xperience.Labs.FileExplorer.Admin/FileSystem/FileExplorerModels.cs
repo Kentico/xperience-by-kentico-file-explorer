@@ -36,10 +36,7 @@ public sealed record FileExplorerError(string Code, string Message)
     public static FileExplorerError TooLargeToDownload { get; } = new("tooLarge", "The file is larger than the download limit.");
 
     public static FileExplorerError DownloadExpired { get; } =
-        new("downloadExpired", "The download link expired or was already used. Start the download again.");
-
-    public static FileExplorerError TooManyDownloads { get; } =
-        new("tooManyDownloads", "Too many downloads are being started. Wait a minute and try again.");
+        new("downloadExpired", "The download link expired. Start the download again.");
 
     /// <summary>
     /// The path is at or below another root's mount point: it is read (and listed) only from that root, so that root's lists apply.
@@ -58,22 +55,24 @@ public sealed record FileExplorerError(string Code, string Message)
 
     public static FileExplorerError DeleteFailed { get; } = new("deleteFailed", "The file could not be deleted.");
 
+    public static FileExplorerError UnknownStorageProvider { get; } = new("unknownStorage", "This storage is not available.");
+
     public static FileExplorerError NoStorageAccount { get; } =
-        new("noStorageAccount", "No Azure storage account is configured in this environment.");
+        new("noStorageAccount", "No account for this storage is configured in this environment.");
 
     public static FileExplorerError StorageUnavailable { get; } = new("storageUnavailable", "The storage account could not be read.");
 
     /// <summary>
-    /// The blob is reachable through a registered path: it is read, downloaded and deleted from the Files tab, where that root's rules apply.
+    /// The item is reachable through a registered path: it is read, downloaded and deleted from the Files tab, where that root's rules apply.
     /// </summary>
-    public static FileExplorerError MappedBlob { get; } =
-        new("mapped", "This blob is in a mapped path. Open it from the Files tab.");
+    public static FileExplorerError MappedItem { get; } =
+        new("mapped", "This item is in a mapped path. Open it from the Files tab.");
 
     public static FileExplorerError MappingsUnresolved { get; } =
-        new("mappingsUnresolved", "Delete disabled: a registered storage path could not be resolved, so this blob may be in use.");
+        new("mappingsUnresolved", "Delete disabled: a registered storage path could not be resolved, so this item may be in use.");
 
-    public static FileExplorerError BlobChanged { get; } =
-        new("changed", "The blob changed while it was read. Load it again.");
+    public static FileExplorerError ItemChanged { get; } =
+        new("changed", "The item changed while it was read. Load it again.");
 
     /// <summary>
     /// Delete-disabled list match. The pattern comes from configuration, not from the file system.

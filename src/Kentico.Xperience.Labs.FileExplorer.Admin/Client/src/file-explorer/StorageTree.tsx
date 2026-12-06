@@ -13,7 +13,7 @@ import { scrollIntoTree } from "./ExplorerTree";
 import { formatCount } from "./format";
 import type {
   StorageAccountResult,
-  StorageBlobRef,
+  StorageItemRef,
   StorageScanResult,
 } from "./types";
 
@@ -27,7 +27,7 @@ export interface ScanState {
 export type StorageSelection =
   | { kind: "account" }
   | { kind: "folder"; container: string; prefix: string }
-  | ({ kind: "blob" } & StorageBlobRef);
+  | ({ kind: "item" } & StorageItemRef);
 
 export const accountNodeKey = "storage-account";
 
@@ -35,8 +35,8 @@ export function folderKey(container: string, prefix: string): string {
   return `${container}|${prefix}`;
 }
 
-export function blobKey(ref: StorageBlobRef): string {
-  return `blob:${ref.container}|${ref.name}`;
+export function itemKey(ref: StorageItemRef): string {
+  return `item:${ref.container}|${ref.name}`;
 }
 
 export function selectionKey(selection: StorageSelection | null) {
@@ -48,19 +48,19 @@ export function selectionKey(selection: StorageSelection | null) {
       return accountNodeKey;
     case "folder":
       return folderKey(selection.container, selection.prefix);
-    case "blob":
+    case "item":
     default:
-      return blobKey(selection);
+      return itemKey(selection);
   }
 }
 
-/** Prefix of the folder that holds the blob, e.g. 'a/b/c.png' → 'a/b/'. */
-export function blobFolder(name: string): string {
+/** Prefix of the folder that holds the item, e.g. 'a/b/c.png' → 'a/b/'. */
+export function itemFolder(name: string): string {
   const slash = name.lastIndexOf("/");
   return slash < 0 ? "" : name.substring(0, slash + 1);
 }
 
-type NodeKind = "account" | "container" | "folder" | "blob";
+type NodeKind = "account" | "container" | "folder" | "item";
 
 function iconOf(kind: NodeKind, isExpanded: boolean): IconName {
   switch (kind) {
@@ -68,7 +68,7 @@ function iconOf(kind: NodeKind, isExpanded: boolean): IconName {
       return "xp-cloud";
     case "container":
       return "xp-database";
-    case "blob":
+    case "item":
       return "xp-file";
     case "folder":
     default:
@@ -156,6 +156,8 @@ const MessageNode = ({
 );
 
 interface StorageTreeProps {
+  /** Provider label (account node badge). */
+  displayName: string;
   account: StorageAccountResult | null;
   accountLoading: boolean;
   hidden?: boolean;
@@ -169,7 +171,7 @@ interface StorageTreeProps {
   OnContinue: (container: string, prefix: string) => void;
 }
 
-/** Account → containers → folders (prefix groups) → unmapped blobs. Children come from the folder's scan. */
+/** Account → containers → folders (prefix groups) → unmapped items. Children come from the folder's scan. */
 export const StorageTree = (props: StorageTreeProps) => {
   const account = props.account;
   const accountExpanded = props.expanded.has(accountNodeKey);
@@ -251,9 +253,9 @@ export const StorageTree = (props: StorageTreeProps) => {
           </TreeNode>,
         );
       }
-      for (const b of scan.blobs) {
+      for (const b of scan.items) {
         const ref = { container, name: b.name };
-        const childKey = blobKey(ref);
+        const childKey = itemKey(ref);
         nodes.push(
           <TreeNode
             key={childKey}
@@ -262,12 +264,12 @@ export const StorageTree = (props: StorageTreeProps) => {
             nodeIdentifier={childKey}
             isToggleable={false}
             onNodeClick={() => {
-              props.OnSelect({ kind: "blob", ...ref });
+              props.OnSelect({ kind: "item", ...ref });
             }}
             renderNode={(isSelected) => (
               <NodeContent
                 nodeKey={childKey}
-                kind="blob"
+                kind="item"
                 name={b.name.substring(prefix.length)}
                 isSelected={isSelected}
                 isExpanded={false}
@@ -302,21 +304,21 @@ export const StorageTree = (props: StorageTreeProps) => {
           level={level}
           text={
             scan.mappedCount > 0
-              ? "No unmapped blobs (mapped only)"
-              : "No blobs"
+              ? "No unmapped items (mapped only)"
+              : "No items"
           }
           testId="file-explorer-storage-level-empty"
         />,
       );
     }
 
-    if (scan && !scan.error && scan.moreBlobs + scan.moreGroups > 0) {
+    if (scan && !scan.error && scan.moreItems + scan.moreGroups > 0) {
       nodes.push(
         <MessageNode
           key={`${key}#more`}
           id={`${key}#more`}
           level={level}
-          text={`${formatCount(scan.moreBlobs + scan.moreGroups)} more not listed (limit)`}
+          text={`${formatCount(scan.moreItems + scan.moreGroups)} more not listed (limit)`}
           testId="file-explorer-storage-level-truncated"
         />,
       );
@@ -431,7 +433,7 @@ export const StorageTree = (props: StorageTreeProps) => {
     >
       <TreeView
         selectedIdentifier={selectedKey}
-        aria-label="Storage account"
+        aria-label={props.displayName}
         dataTestId={"file-explorer-storage-tree-view" as TestId}
       >
         <TreeNode
@@ -450,10 +452,10 @@ export const StorageTree = (props: StorageTreeProps) => {
             <NodeContent
               nodeKey={accountNodeKey}
               kind="account"
-              name={account?.accountName ?? "Storage account"}
+              name={account?.accountName ?? props.displayName}
               isSelected={isSelected}
               isExpanded={accountExpanded}
-              badge="Azure Blob"
+              badge={props.displayName}
             />
           )}
         >

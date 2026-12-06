@@ -2,25 +2,34 @@
 
 File Explorer (Labs) is an administration app that shows the current environment's files as a searchable tree with
 file and folder attributes (including the `IStoragePathRegistry` registered path and path type for registered roots),
-a content viewer (text and images), file download, single-file delete (off by default), loaded assembly versions, and
-a **Storage account** view of every Azure Blob container and the blobs the tree can't show (see
-[Storage account](#storage-account-azure-blob)). Delete is the only write; everything else is read-only.
+a content viewer (text and images), file download, single-file delete (off by default), loaded assembly versions, and,
+with a storage add-on, an external storage view of every container and the items the tree can't show (see
+[External storage](#external-storage); Azure Blob Storage: [Azure storage](#azure-storage-add-on)). Delete is the only
+write; everything else is read-only.
 
 Administration: **Development > File Explorer (Labs)** (`/admin/file-explorer-labs`).
 
 ## Installation
 
-1. Add the package:
+1. Add the base package:
 
    ```powershell
    dotnet add package Kentico.Xperience.Labs.FileExplorer.Admin
    ```
 
-2. The package registers its services, options and admin UI itself (an `AdminModule`); no setup code is needed.
-   Configure it with the `FileExplorer` configuration section (see [Configuration](#configuration)).
-3. The download endpoint is an attribute-routed controller: the host must map controllers (`app.MapControllers()`, or
+2. Optional: for the **Azure storage** tab, add the Azure add-on too, at the same version as the base:
+
+   ```powershell
+   dotnet add package Kentico.Xperience.Labs.FileExplorer.AzureStorage.Admin
+   ```
+
+   Keep both packages on the same version when you update. The add-on brings the Azure SDK
+   and `Kentico.Xperience.AzureStorage`; the base has no Azure dependencies.
+3. Each package registers itself (an `AdminModule`); no setup code is needed.
+   Configure File Explorer with the `KenticoLabsFileExplorer` configuration section (see [Configuration](#configuration)).
+4. The download endpoint is an attribute-routed controller: the host must map controllers (`app.MapControllers()`, or
    any `MapControllerRoute` call).
-4. Grant roles the File Explorer (Labs) application permissions they need (see [Permissions](#permissions)).
+5. Grant roles the File Explorer (Labs) application permissions they need (see [Permissions](#permissions)).
 
 ## Permissions
 
@@ -29,16 +38,20 @@ Administration: **Development > File Explorer (Labs)** (`/admin/file-explorer-la
 | **View** | Tree, attributes, search, folder size, assemblies, contents of regular files (viewing not audited), and download of regular files (audited). |
 | **View sensitive contents** (`ViewSensitiveContents`) | Contents and download of sensitive files (`SensitivePaths`); needs **View** too. Checked by the server on every read, not only in the UI. Every sensitive view is audited. |
 | **Delete files** (`DeleteFiles`) | Delete one file at a time; needs **View** too, and **View sensitive contents** for sensitive files. Only when `Delete:Enabled` is on. Every delete is audited. |
-| **Browse storage account** (`BrowseStorageAccount`) | The **Storage account** tab: every container and blob of the Azure storage account, including blobs outside the mapped roots. Needs **View** too. Viewing, downloading and deleting those blobs need the same permissions as files (above). Checked by the server on every storage command. |
+| **Browse Azure storage** (`BrowseAzureStorage`) | Azure add-on only. The **Azure storage** tab: every container and blob of the Azure storage account, including blobs outside the mapped roots. Needs **View** too. Viewing, downloading and deleting those blobs need the same permissions as files (above). Checked by the server on every storage command. |
 
-Administrators have all four implicitly; other roles need them granted on the
-app. Every check runs on the server (page command attribute + service), not
-only in the UI.
+Each storage add-on brings its own permission (the Azure add-on: **Browse
+Azure storage**) and its tab shows only to roles that have it. With the base
+package alone, no storage permission is listed and there is no storage tab.
+
+Administrators have all permissions implicitly; other roles need them granted
+on the app. Every check runs on the server (page command attribute, or an
+in-code check for storage commands, + service), not only in the UI.
 
 ## Configuration
 
 ```json
-"FileExplorer": {
+"KenticoLabsFileExplorer": {
   "Enabled": true,
   "Roots": { "Remove": ["MappedPaths"], "Add": ["~/assets/media"] },
   "HiddenPaths": { "Add": ["App_Data/Private"], "Remove": ["*.key"] },
@@ -58,6 +71,11 @@ entry without `/` = any file/folder name (`*`, `?`); with `/` = root-relative
 path and below. Sensitive entries are .NET regular expressions (case-insensitive)
 on the root-relative path with `/` separators; `Remove` takes the pattern text. Leave `Audit:BatchInterval` out for per-view events (the
 default); the example turns batching on.
+
+The section covers the base and every add-on. The lists, limits, `Delete` and
+`Download` options apply to external storage items too. The Azure add-on has
+no options of its own: its account comes from the Xperience `CMSAzure*`
+settings (see [Azure storage](#azure-storage-add-on)).
 
 
 ### Nested roots and mounts
@@ -118,12 +136,13 @@ Browsers without the API (and text over 300,000 chars) show plain text.
 
 The **Download** button (files only, not links) runs the `PrepareDownload`
 page command: View (and View sensitive contents for sensitive files), path
-guard, hidden list, mount and size are checked, and a one-time ticket is
-issued (256-bit, bound to the user, 60 s, at most 20 per user / 10,000 in
-all). The browser then gets
+guard, hidden list, mount and size are checked, and a ticket is issued: the
+user, file and permission result, protected with ASP.NET Core Data Protection
+(encrypted and signed, expires after 60 s). The browser then gets
 `/kentico-labs/file-explorer/download?t=<ticket>` from
 `FileExplorerDownloadController` (`[Authorize]` with the admin application and
-external schemes). It redeems the ticket (gone after one try), re-runs every
+external schemes). It unprotects the ticket, refuses it when it expired, was
+changed, or belongs to another user, re-runs every
 check (permissions are taken from the ticket, captured from the admin page
 context), audits, and streams the file as `application/octet-stream`
 (`Content-Disposition: attachment`, `no-store`, `nosniff`, sandbox CSP), no
@@ -137,9 +156,18 @@ only evaluates in the current admin application (resolved for UI pages and
 page commands), and the public API has no way to evaluate an application
 permission from a plain controller (`RequiresAppPermissionAttribute` is
 internal). The page command checks with the admin's own rules and the ticket
-carries the result. Tickets live in memory on one instance: with more than one
-instance and no sticky sessions, a download can fail (ticket not found) and
-the user retries.
+carries the result.
+
+Download links are not one-time: the same user can reuse a link until it
+expires; another user cannot. The lifetime is fixed at 60 s from issue (not
+configurable). Permissions are captured when the link is issued: removing a
+permission (for example View sensitive contents or a storage add-on's
+permission) does not revoke a link issued before, which stays usable until it
+expires. The file checks (hidden, sensitive list, mapped, size) run again on
+every redeem. Nothing is stored, so any instance can
+redeem a link when instances share the Data Protection key ring (the same
+setup admin sign-in needs across instances). Without a shared key ring, a
+link issued on one instance fails on another and the user retries.
 
 ### Delete
 
@@ -163,7 +191,7 @@ empty segments, trailing dot/space, short-name shapes) or a match timeout blocks
 The defaults are a proposal; a host replaces them in appsettings:
 
 ```json
-"FileExplorer": { "DeleteDisabledPaths": { "Replace": ["*.dll", "*.pdb", "appsettings*.json", "App_Data/Locked"] } }
+"KenticoLabsFileExplorer": { "DeleteDisabledPaths": { "Replace": ["*.dll", "*.pdb", "appsettings*.json", "App_Data/Locked"] } }
 ```
 
 `Add` / `Remove` adjust the defaults instead.
@@ -178,32 +206,105 @@ Known race: the checks and the delete are separate file system calls, so a
 file swapped for a link between them could be followed. It needs write
 access to the folder, which already allows the same harm.
 
-### Storage account (Azure Blob)
+### External storage
 
-Answers: are there blobs in the storage account that the tree can't show,
-because no registered path maps them any more, or because code wrote them with
-the Azure SDK directly (e.g. a dead-letter container)? The **Storage account** tab (needs **Browse storage account**):
+Answers: are there items in external storage (Azure Blob Storage today) that
+the tree can't show, because no registered path maps them any more, or
+because code wrote them with the storage SDK directly (e.g. a dead-letter
+container)? The base package has the view and its rules, but no storage of its
+own: each installed storage add-on registers a provider, and each provider the
+user may browse gets a tab labeled with its name (Azure add-on:
+**Azure storage**, needs **Browse Azure storage**). No add-on, no tab.
 
-Same layout as the Files tab: a tree (account → containers → folders → blobs; folders load by scanning), the scan results (or the viewer) in middle, attributes and actions on the right.
-. Lists every container in the account, flags containers no registered path
+Terms: a **container** is an Azure container (an S3 bucket, a share's
+top-level folder), an **item** is a blob (object, file) in it, addressed by a
+`/`-separated name.
+
+Same layout as the Files tab: a tree (account → containers → folders → items;
+folders load by scanning), the scan results (or the viewer) in middle,
+attributes and actions on the right.
+
+1. Lists every container in the account, flags containers no registered path
    uses ("Unused by mappings") and mapped containers that don't exist yet, and
-   shows each registered path's container + blob prefix.
+   shows each registered path's container + item prefix.
 2. Scans one container (or a prefix in it): totals of mapped and unmapped
-   blobs (count, bytes), the next folder level grouped (unmapped / mapped count
-   and size, drill down by clicking), and the unmapped blobs at this level.
-   Mapped blobs are only counted: they are in the Files tab.
-3. Unmapped blobs: attributes, **View contents**, **Download**, **Delete**.
+   items (count, bytes), the next folder level grouped (unmapped / mapped count
+   and size, drill down by clicking), and the unmapped items at this level.
+   Mapped items are only counted: they are in the Files tab.
+3. Unmapped items: attributes, **View contents**, **Download**, **Delete**.
+
+Without a configured account (for example, local development) the tab says so
+and no command touches storage.
+
+#### Mapped or unmapped
+
+The provider's add-on reports, for every `IStoragePathRegistry` registration,
+the container and item name prefix CMS.IO uses for it (for Azure, see
+[Azure storage](#azure-storage-add-on)). An item is classified by the longest
+registered prefix covering its lower-cased name:
+
+| Reason | Meaning |
+| --- | --- |
+| `mapped` | That prefix's container is this container and the name is one CMS.IO builds. In the Files tab. |
+| `unusedContainer` | No registered path uses this container. |
+| `noMapping` | The container is used, but no registered prefix covers the item. |
+| `shadowed` | A registered prefix in this container covers it, but a longer registered path is served elsewhere (another container, local disk), so CMS.IO never reads it. |
+| `notAddressable` | Under a mapped prefix, but CMS.IO can't build the name (upper case, `\`, empty, `.` or `..` segments). |
+
+Limits: paths mapped with `StorageHelper.MapStoragePath` without an
+`IStoragePathRegistry` registration are unknown, so their items count as
+unmapped. Mapped means "registered", even when the host removed that root from
+the tree with `Roots`.
+
+#### Lists, limits, actions
+
+- **Lists** (`HiddenPaths`, `SensitivePaths`, `DeleteDisabledPaths`) are
+  matched against two paths, a match in either counts: the item name as a
+  content-root-relative path (that is the path CMS.IO maps to it, so
+  `App_Data/...`, `appsettings*.json` mean the same as in the tree), and
+  `container/item name` (so an entry can name a container, e.g.
+  `"^support-dead-letters/"` or `"support-messages/raw"`). `\` counts as a
+  separator and empty segments are dropped. Hidden items are not listed, only
+  counted ("N hidden"), and are reported as not found.
+- **Scans** use the search limits (`Search:MaxEntriesScanned`,
+  `Search:TimeoutSeconds`) per request, one provider page (≤ 5,000 items) at a
+  time, and stop on a page boundary. A stopped scan returns the provider's
+  continuation token; **Continue scan** resumes from it and adds to the
+  totals. At most 1,000 containers, 1,000 folder groups and `Search:PageSize`
+  items per level are returned (the rest are counted).
+- **Actions** run only on unmapped items (a mapped item is refused: open it
+  from the Files tab, where that root's rules apply). Same checks and order as
+  files: View contents (sensitive needs **View sensitive contents**, audited),
+  Download (ticket that carries the provider and container; the controller
+  repeats every check; `Download:MaxBytes`), Delete (`Delete:Enabled`,
+  **Delete files**, delete-disabled list, sensitive). Reads and deletes are
+  conditional on the item version (Azure: ETag) read by the checks, so an item
+  replaced in between is refused ("changed").
+- **Addresses**: single-item commands refuse names over the length limits or
+  with control characters, plus names the provider can't address exactly
+  (Azure: see below). Such items are listed by scans but can't be opened here.
+- **Fail closed**: if any registered path's full path or provider can't be
+  resolved, its items may look unmapped, so deletes are refused until it
+  resolves (view and download still apply the lists). The account overview
+  lists unresolved paths and says item delete is off.
+- **Permission**: every storage command checks View and the provider's own
+  permission on the server; a provider the user can't browse is not listed
+  and its commands are refused.
+- Errors are fixed messages; storage exceptions are only logged.
+
+### Azure storage (add-on)
+
+Package `Kentico.Xperience.Labs.FileExplorer.AzureStorage.Admin` (see
+[Installation](#installation)): provider id `azure`, tab **Azure storage**,
+permission **Browse Azure storage** (`BrowseAzureStorage`).
 
 Account: `Kentico.Xperience.AzureStorage`'s `AccountInfo.CurrentAccount` (the
 Xperience settings `CMSAzureAccountName`, `CMSAzureSharedKey`,
 `CMSAzureBlobEndPoint`), shared key credential. Without an account name and key
-(for example, local development) the tab says so and no
-command touches storage. Hosts that use `AddAzureStorageCredential` (token auth,
-no shared key) show the same message.
+the tab says no account is configured. Hosts that use
+`AddAzureStorageCredential` (token auth, no shared key) show the same message.
 
-#### Mapped or unmapped
-
-Rule from decompiling `Kentico.Xperience.AzureStorage` and
+Mappings, from decompiling `Kentico.Xperience.AzureStorage` and
 `Kentico.Xperience.Cloud` 31.11:
 
 - `AddXperienceCloudStoragePathMapping` maps every `SharedPersistent`
@@ -220,63 +321,24 @@ Rule from decompiling `Kentico.Xperience.AzureStorage` and
   to the application root, `/` separators, trimmed of `/`. So
   `~/assets/media/a.png` is container `default`, blob `assets/media/a.png`.
 
-The view takes each registration's full path from CMS.IO (`PathRegistration.MappedPath`:
-`~/`, relative and absolute registrations resolved against the application root;.g. content item assets register the relative path `assets\contentitems`), its container (from `StorageHelper.GetStorageProvider`) and prefix (from
-`GetBlobPathFromPath`), then
-classifies a blob by the longest registered prefix covering its lower-cased name:
+The add-on takes each registration's full path from CMS.IO
+(`PathRegistration.MappedPath`: `~/`, relative and absolute registrations
+resolved against the application root; e.g. content item assets register the
+relative path `assets\contentitems`), its container (from
+`StorageHelper.GetStorageProvider`) and prefix (from `GetBlobPathFromPath`).
 
-| Reason | Meaning |
-| --- | --- |
-| `mapped` | That prefix's container is this container and the name is one CMS.IO builds. In the Files tab. |
-| `unusedContainer` | No registered path uses this container. |
-| `noMapping` | The container is used, but no registered prefix covers the blob. |
-| `shadowed` | A registered prefix in this container covers it, but a longer registered path is served elsewhere (another container, local disk), so CMS.IO never reads it. |
-| `notAddressable` | Under a mapped prefix, but CMS.IO can't build the name (upper case, `\`, empty, `.` or `..` segments). |
+Azure specifics:
 
-Limits: paths mapped with `StorageHelper.MapStoragePath` without an
-`IStoragePathRegistry` registration are unknown, so their blobs count as
-unmapped. Mapped means "registered", even when the host removed that root from
-the tree with `Roots`.
-
-#### Lists, limits, actions
-
-- **Lists** (`HiddenPaths`, `SensitivePaths`, `DeleteDisabledPaths`) are
-  matched against two paths, a match in either counts: the blob name as a
-  content-root-relative path (that is the path CMS.IO maps to it, so
-  `App_Data/...`, `appsettings*.json` mean the same as in the tree), and
-  `container/blob name` (so an entry can name a container, e.g.
-  `"^support-dead-letters/"` or `"support-messages/raw"`). `\` counts as a
-  separator and empty segments are dropped. Hidden blobs are not listed, only
-  counted ("N hidden"), and are reported as not found.
-- **Scans** use the search limits (`Search:MaxEntriesScanned`,
-  `Search:TimeoutSeconds`) per request, one SDK page (`GetBlobsAsync().AsPages`,
-  ≤ 5,000) at a time, and stop on a page boundary. A stopped scan returns the
-  SDK continuation token; **Continue scan** resumes from it and adds to the
-  totals. At most 1,000 folder groups and `Search:PageSize` blobs per level are
-  returned (the rest are counted). Only current blobs are listed: no
-  snapshots, versions or soft-deleted blobs.
-- **Actions** run only on unmapped blobs (a mapped blob is refused: open it
-  from the Files tab, where that root's rules apply). Same checks and order as
-  files: View contents (sensitive needs **View sensitive contents**, audited),
-  Download (one-time ticket that carries the container; the controller repeats
-  every check; `Download:MaxBytes`), Delete (`Delete:Enabled`, **Delete files**,
-  delete-disabled list, sensitive). Reads and deletes are conditional on the
-  ETag read by the checks, so a blob replaced in between is refused ("changed").
-  Delete never deletes snapshots: a blob with snapshots fails. With soft delete
-  or versioning on the account, Azure keeps a recoverable copy.
-- **Addresses**: single-blob commands refuse names with `\`, empty, `.` or
-  `..` segments, or a leading/trailing `/` (the SDK builds a URI, which would
-  collapse them into another blob, even in another container), and check that
-  the SDK client addresses exactly the checked container and name. Such blobs
-  are listed by scans but can't be opened here.
-- **Fail closed**: if any registered path's full path or provider can't be
-  resolved, its blobs may look unmapped, so deletes are refused until it
-  resolves (view and download still apply the lists). The account overview
-  lists unresolved paths and says blob delete is off.
-- **Read-only** apart from that delete: no container is created (no
+- Only current blobs are listed: no snapshots, versions or soft-deleted blobs.
+- Single-blob commands refuse names with `\`, empty, `.` or `..` segments, or a
+  leading/trailing `/` (the SDK builds a URI, which would collapse them into
+  another blob, even in another container), and check that the SDK client
+  addresses exactly the checked container and name.
+- Delete never deletes snapshots: a blob with snapshots fails. With soft
+  delete or versioning on the account, Azure keeps a recoverable copy.
+- Read-only apart from that delete: no container is created (no
   `CreateIfNotExists`), only listing, `GetProperties`, `Exists` (to pick
   `cmsroot` / `cmsstorage`) and reads.
-- Errors are fixed messages; storage exceptions are only logged.
 
 
 ## Audit
@@ -300,9 +362,10 @@ Downloads and deletes are never batched. For a download, `BytesReturned` is the
 file size when it was opened (a client can abort the stream early). Refused
 deletes and refused sensitive downloads are logged (warning) by the service.
 
-Storage account blobs: `RootId` is `storage-account`, `Container` is the
-container and `Path` the blob name as stored (`Container` is null for tree
-files). The event log entry shows `storage-account:container/blob-name`.
+External storage items: `RootId` is `storage-{provider id}` (Azure:
+`storage-azure`), `Container` is the container and `Path` the item name as
+stored (`Container` is null for tree files). The event log entry shows
+`storage-azure:container/item-name`.
 
 Batching: views are buffered in memory per user. A batch is raised when its
 first view is one interval old (checked every interval / 4, 1–30 s), when the

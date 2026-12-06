@@ -1,9 +1,5 @@
 using System.Diagnostics;
 
-using Azure;
-using Azure.Storage.Blobs;
-using Azure.Storage.Blobs.Models;
-
 using Kentico.Xperience.Labs.FileExplorer.Audit;
 using Kentico.Xperience.Labs.FileExplorer.Configuration;
 using Kentico.Xperience.Labs.FileExplorer.FileSystem;
@@ -12,46 +8,51 @@ using Kentico.Xperience.Labs.FileExplorer.Search;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
-namespace Kentico.Xperience.Labs.FileExplorer.StorageAccount;
+namespace Kentico.Xperience.Labs.FileExplorer.ExternalStorage;
 
 /// <summary>
-/// The storage account view: every container of the Azure storage account, blobs classified as mapped (reachable through a
-/// registered storage path, so already in the Files tree) or unmapped. Reads, downloads and deletes only unmapped blobs; mapped
-/// ones belong to the Files tab. Same lists, limits, kill switch and audit events as the Files tab. The caller checks the
-/// Browse storage account and View permissions. Never creates a container. Errors are fixed messages, never exception text.
+/// The external storage views: every container of a provider's account, items classified as mapped (reachable through a registered
+/// storage path, so already in the Files tree) or unmapped. Reads, downloads and deletes only unmapped items; mapped ones belong to the
+/// Files tab. Same lists, limits, kill switch and audit events as the Files tab. Every method takes the provider id; an unknown id or a
+/// provider without an account gives a fixed error. The caller checks the provider's permission and View. Never creates a container.
+/// Errors are fixed messages, never exception text.
 /// </summary>
-public interface IStorageAccountService
+public interface IExternalStorageService
 {
     /// <summary>
-    /// True when an account is configured. No network call.
+    /// Registered providers, in registration order.
     /// </summary>
-    public bool IsConfigured { get; }
-
-    public Task<StorageAccountResult> GetAccount(CancellationToken cancellationToken);
+    public IReadOnlyList<IExternalStorageProvider> Providers { get; }
 
     /// <summary>
-    /// Scans <paramref name="container"/> below <paramref name="prefix"/>, one SDK page at a time, until the search limits
+    /// The provider with this id (ordinal), or null.
+    /// </summary>
+    public IExternalStorageProvider? FindProvider(string? providerId);
+
+    public Task<StorageAccountResult> GetAccount(string? providerId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Scans <paramref name="container"/> below <paramref name="prefix"/>, one provider page at a time, until the search limits
     /// (<c>MaxEntriesScanned</c>, <c>TimeoutSeconds</c>) or the end. <paramref name="token"/> continues an earlier scan.
     /// </summary>
-    public Task<StorageScanResult> Scan(string? container, string? prefix, string? token, CancellationToken cancellationToken);
+    public Task<StorageScanResult> Scan(string? providerId, string? container, string? prefix, string? token, CancellationToken cancellationToken);
 
-    public Task<StorageBlobDetailsResult> GetDetails(string? container, string? name, CancellationToken cancellationToken);
+    public Task<StorageItemDetailsResult> GetDetails(string? providerId, string? container, string? name, CancellationToken cancellationToken);
 
-    public Task<FileContentResult> ReadContent(string? container, string? name, FileExplorerUser user, CancellationToken cancellationToken);
+    public Task<FileContentResult> ReadContent(string? providerId, string? container, string? name, FileExplorerUser user,
+        CancellationToken cancellationToken);
 
-    public Task<FileDownloadCheckResult> CheckDownload(string? container, string? name, FileExplorerUser user, CancellationToken cancellationToken);
+    public Task<FileDownloadCheckResult> CheckDownload(string? providerId, string? container, string? name, FileExplorerUser user,
+        CancellationToken cancellationToken);
 
-    public Task<FileDownloadOpenResult> OpenDownload(string? container, string? name, FileExplorerUser user, CancellationToken cancellationToken);
+    public Task<FileDownloadOpenResult> OpenDownload(string? providerId, string? container, string? name, FileExplorerUser user,
+        CancellationToken cancellationToken);
 
-    public Task<FileDeleteResult> DeleteBlob(string? container, string? name, FileExplorerUser user, CancellationToken cancellationToken);
+    public Task<FileDeleteResult> DeleteItem(string? providerId, string? container, string? name, FileExplorerUser user,
+        CancellationToken cancellationToken);
 }
 
-public sealed class StorageAccountService(
-    IStorageAccountClientFactory clientFactory,
-    IStorageAccountMappingProvider mappingProvider,
-    IFileContentAuditor auditor,
-    IOptionsMonitor<FileExplorerOptions> options,
-    ILogger<StorageAccountService> logger) : IStorageAccountService
+public sealed class ExternalStorageService : IExternalStorageService
 {
     /// <summary>
     /// Containers listed at most (the rest are cut off and flagged).
@@ -64,22 +65,44 @@ public sealed class StorageAccountService(
     public const int MAX_GROUPS = 1_000;
 
     /// <summary>
-    /// SDK page size hint (the service's own maximum).
+    /// Page size hint passed to providers (Azure's own maximum).
     /// </summary>
-    public const int SDK_PAGE_SIZE = 5_000;
+    public const int PAGE_SIZE_HINT = 5_000;
 
-    private readonly IStorageAccountClientFactory clientFactory = clientFactory;
-    private readonly IStorageAccountMappingProvider mappingProvider = mappingProvider;
-    private readonly IFileContentAuditor auditor = auditor;
-    private readonly IOptionsMonitor<FileExplorerOptions> options = options;
-    private readonly ILogger<StorageAccountService> logger = logger;
+    private readonly IReadOnlyList<IExternalStorageMappingProvider> mappingProviders;
+    private readonly IFileContentAuditor auditor;
+    private readonly IOptionsMonitor<FileExplorerOptions> options;
+    private readonly ILogger<ExternalStorageService> logger;
 
-    public bool IsConfigured => clientFactory.IsConfigured;
+    public ExternalStorageService(
+        IEnumerable<IExternalStorageProvider> providers,
+        IEnumerable<IExternalStorageMappingProvider> mappingProviders,
+        IFileContentAuditor auditor,
+        IOptionsMonitor<FileExplorerOptions> options,
+        ILogger<ExternalStorageService> logger)
+    {
+        // First registration of an id wins, so a duplicate id can't shadow another provider's permission.
+        Providers = [.. providers.DistinctBy(p => p.Id, StringComparer.Ordinal)];
+        this.mappingProviders = [.. mappingProviders];
+        this.auditor = auditor;
+        this.options = options;
+        this.logger = logger;
+    }
 
-    public async Task<StorageAccountResult> GetAccount(CancellationToken cancellationToken)
+    public IReadOnlyList<IExternalStorageProvider> Providers { get; }
+
+    public IExternalStorageProvider? FindProvider(string? providerId) =>
+        providerId is null ? null : Providers.FirstOrDefault(p => string.Equals(p.Id, providerId, StringComparison.Ordinal));
+
+    public async Task<StorageAccountResult> GetAccount(string? providerId, CancellationToken cancellationToken)
     {
         var stopwatch = Stopwatch.StartNew();
-        if (clientFactory.GetClient() is not { } client)
+        if (FindProvider(providerId) is not { } provider)
+        {
+            return new(false, null, [], false, [], [], stopwatch.ElapsedMilliseconds, FileExplorerError.UnknownStorageProvider);
+        }
+
+        if (!provider.IsConfigured)
         {
             return new(false, null, [], false, [], [], stopwatch.ElapsedMilliseconds, null);
         }
@@ -89,12 +112,12 @@ public sealed class StorageAccountService(
         timeout.CancelAfter(limits.Timeout);
         try
         {
-            var resolved = await mappingProvider.GetMappings(client, timeout.Token);
+            var resolved = await GetMappings(provider, timeout.Token);
             var mappings = resolved.Mappings;
-            var classifier = new BlobMappingClassifier(mappings);
+            var classifier = new ItemMappingClassifier(mappings);
             var containers = new List<StorageContainerDto>();
             bool truncated = false;
-            await foreach (var item in client.GetBlobContainersAsync(BlobContainerTraits.None, BlobContainerStates.None, null, timeout.Token))
+            await foreach (var item in provider.ListContainers(timeout.Token).WithCancellation(timeout.Token))
             {
                 if (containers.Count >= MAX_CONTAINERS)
                 {
@@ -102,7 +125,7 @@ public sealed class StorageAccountService(
                     break;
                 }
 
-                containers.Add(new(item.Name, true, item.Properties.LastModified.UtcDateTime, RegisteredPaths(classifier, item.Name)));
+                containers.Add(new(item.Name, true, item.ModifiedUtc, RegisteredPaths(classifier, item.Name)));
             }
 
             // A container a mapping uses but nobody wrote to yet: listed so the mapping is not silently missing.
@@ -116,31 +139,33 @@ public sealed class StorageAccountService(
                 }
             }
 
-            return new(true, clientFactory.AccountName, [.. containers.OrderBy(c => c.Name, StringComparer.Ordinal)], truncated,
+            return new(true, provider.AccountName, [.. containers.OrderBy(c => c.Name, StringComparer.Ordinal)], truncated,
                 [.. mappings.Select(m => new StorageMappingDto(m.RegisteredPath, m.PathType, m.Container, m.Prefix))],
                 resolved.Unresolved, stopwatch.ElapsedMilliseconds, null);
         }
         catch (Exception ex) when (IsStorageFailure(ex, cancellationToken))
         {
-            logger.LogWarning(ex, "File Explorer could not read the storage account");
-            return new(true, clientFactory.AccountName, [], false, [], [], stopwatch.ElapsedMilliseconds, FileExplorerError.StorageUnavailable);
+            logger.LogWarning(ex, "File Explorer could not read the {ProviderId} storage account", provider.Id);
+            return new(true, provider.AccountName, [], false, [], [], stopwatch.ElapsedMilliseconds, FileExplorerError.StorageUnavailable);
         }
     }
 
-    public async Task<StorageScanResult> Scan(string? container, string? prefix, string? token, CancellationToken cancellationToken)
+    public async Task<StorageScanResult> Scan(string? providerId, string? container, string? prefix, string? token,
+        CancellationToken cancellationToken)
     {
         var stopwatch = Stopwatch.StartNew();
         prefix ??= "";
         StorageScanResult Fail(FileExplorerError error) =>
             new(container ?? "", prefix, false, 0, 0, 0, 0, 0, 0, [], 0, [], 0, null, null, stopwatch.ElapsedMilliseconds, error);
 
-        if (clientFactory.GetClient() is not { } client)
+        var (provider, providerError) = ConfiguredProvider(providerId);
+        if (provider is null)
         {
-            return Fail(FileExplorerError.NoStorageAccount);
+            return Fail(providerError!);
         }
 
-        if (!StorageBlobAddress.IsValidContainer(container) || !StorageBlobAddress.IsValidPrefix(prefix)
-            || token?.Length > StorageBlobAddress.MAX_CONTINUATION_LENGTH)
+        if (!IsValidContainer(provider, container) || !StorageItemAddress.IsValidPrefix(prefix)
+            || !StorageItemAddress.IsValidContinuation(token))
         {
             return Fail(FileExplorerError.From(PathErrorCode.InvalidPath));
         }
@@ -151,8 +176,8 @@ public sealed class StorageAccountService(
 
         var lists = CreateLists();
         var groups = new SortedDictionary<string, GroupTotals>(StringComparer.Ordinal);
-        var blobs = new List<StorageBlobDto>();
-        int scanned = 0, hidden = 0, mappedCount = 0, unmappedCount = 0, moreBlobs = 0, moreGroups = 0;
+        var items = new List<StorageItemDto>();
+        int scanned = 0, hidden = 0, mappedCount = 0, unmappedCount = 0, moreItems = 0, moreGroups = 0;
         long mappedBytes = 0, unmappedBytes = 0;
         string? next = string.IsNullOrEmpty(token) ? null : token;
         string? stoppedBy = null;
@@ -160,9 +185,8 @@ public sealed class StorageAccountService(
 
         try
         {
-            var classifier = new BlobMappingClassifier((await mappingProvider.GetMappings(client, timeout.Token)).Mappings);
+            var classifier = new ItemMappingClassifier((await GetMappings(provider, timeout.Token)).Mappings);
             used = classifier.IsContainerUsed(container!);
-            var containerClient = client.GetBlobContainerClient(container);
             while (true)
             {
                 int remaining = limits.MaxEntriesScanned - scanned;
@@ -172,23 +196,9 @@ public sealed class StorageAccountService(
                     break;
                 }
 
-                // One SDK page per request, continued with its continuation token, so a stop leaves a token the user can continue from.
-                Page<BlobItem>? page;
-                await using (var pages = containerClient
-                    .GetBlobsAsync(BlobTraits.None, BlobStates.None, prefix.Length == 0 ? null : prefix, timeout.Token)
-                    .AsPages(next, Math.Min(SDK_PAGE_SIZE, remaining))
-                    .GetAsyncEnumerator(CancellationToken.None)) // GetBlobsAsync already has the token
-                {
-                    page = await pages.MoveNextAsync() ? pages.Current : null;
-                }
-
-                if (page is null)
-                {
-                    next = null;
-                    break;
-                }
-
-                foreach (var item in page.Values)
+                // One provider page per request, continued with its continuation token, so a stop leaves a token the user can continue from.
+                var page = await provider.ListItems(container!, prefix, next, Math.Min(PAGE_SIZE_HINT, remaining), timeout.Token);
+                foreach (var item in page.Items)
                 {
                     scanned++;
                     if (lists.IsHidden(container!, item.Name))
@@ -197,7 +207,7 @@ public sealed class StorageAccountService(
                         continue;
                     }
 
-                    long size = item.Properties.ContentLength ?? 0;
+                    long size = item.Size ?? 0;
                     var classification = classifier.Classify(container!, item.Name);
                     if (classification.IsMapped)
                     {
@@ -231,19 +241,18 @@ public sealed class StorageAccountService(
                     }
                     else if (!classification.IsMapped)
                     {
-                        if (blobs.Count < limits.PageSize)
+                        if (items.Count < limits.PageSize)
                         {
-                            blobs.Add(new(item.Name, item.Properties.ContentLength, item.Properties.LastModified?.UtcDateTime,
-                                classification.Reason, classification.Mapping?.RegisteredPath));
+                            items.Add(new(item.Name, item.Size, item.ModifiedUtc, classification.Reason, classification.Mapping?.RegisteredPath));
                         }
                         else
                         {
-                            moreBlobs++;
+                            moreItems++;
                         }
                     }
                 }
 
-                next = string.IsNullOrEmpty(page.ContinuationToken) ? null : page.ContinuationToken;
+                next = string.IsNullOrEmpty(page.NextToken) ? null : page.NextToken;
                 if (next is null)
                 {
                     break;
@@ -255,66 +264,68 @@ public sealed class StorageAccountService(
             // Timeout: totals cover the pages read so far; `next` is the page that was being fetched.
             stoppedBy = ScanStopReasons.TIMEOUT;
         }
-        catch (RequestFailedException ex) when (ex.Status == 404)
+        catch (ExternalStorageException ex) when (ex.Code == ExternalStorageErrorCode.NotFound)
         {
             return Fail(FileExplorerError.From(PathErrorCode.NotFound));
         }
         catch (Exception ex) when (IsStorageFailure(ex, cancellationToken))
         {
-            logger.LogWarning(ex, "File Explorer could not scan container {Container}", container);
+            logger.LogWarning(ex, "File Explorer could not scan {ProviderId} container {Container}", provider.Id, container);
             return Fail(FileExplorerError.StorageUnavailable);
         }
 
         return new(container!, prefix, used, scanned, hidden, mappedCount, mappedBytes, unmappedCount, unmappedBytes,
             [.. groups.Select(g => new StoragePrefixGroupDto(g.Key, prefix + g.Key + "/", g.Value.UnmappedCount, g.Value.UnmappedBytes,
                 g.Value.MappedCount, g.Value.MappedBytes))],
-            moreGroups, blobs, moreBlobs, stoppedBy, stoppedBy is null ? null : next, stopwatch.ElapsedMilliseconds, null);
+            moreGroups, items, moreItems, stoppedBy, stoppedBy is null ? null : next, stopwatch.ElapsedMilliseconds, null);
     }
 
-    public async Task<StorageBlobDetailsResult> GetDetails(string? container, string? name, CancellationToken cancellationToken)
+    public async Task<StorageItemDetailsResult> GetDetails(string? providerId, string? container, string? name,
+        CancellationToken cancellationToken)
     {
         var stopwatch = Stopwatch.StartNew();
-        var (target, error) = await Resolve(container, name, cancellationToken);
+        var (target, error) = await Resolve(providerId, container, name, cancellationToken);
         if (target is null)
         {
             return new(null, stopwatch.ElapsedMilliseconds, error);
         }
 
         var p = target.Properties;
-        return new(new StorageBlobDetailsDto(
+        string fileName = StorageItemAddress.FileName(target.Name);
+        return new(new StorageItemDetailsDto(
             target.Container,
             target.Name,
-            StorageBlobAddress.FileName(target.Name),
-            p.ContentLength,
+            fileName,
+            p.Size,
             NullIfEmpty(p.ContentType),
-            p.CreatedOn == default ? null : p.CreatedOn.UtcDateTime,
-            p.LastModified == default ? null : p.LastModified.UtcDateTime,
-            NullIfEmpty(p.AccessTier),
-            p.BlobType.ToString(),
+            p.CreatedUtc,
+            p.ModifiedUtc,
+            p.Attributes,
             target.Classification.Reason,
             target.Classification.Mapping?.RegisteredPath,
-            FileContentKinds.Classify(StorageBlobAddress.FileName(target.Name)),
+            FileContentKinds.Classify(fileName),
             target.SensitiveBy,
             target.DeleteDisabledBy), stopwatch.ElapsedMilliseconds, null);
     }
 
-    public async Task<FileContentResult> ReadContent(string? container, string? name, FileExplorerUser user, CancellationToken cancellationToken)
+    public async Task<FileContentResult> ReadContent(string? providerId, string? container, string? name, FileExplorerUser user,
+        CancellationToken cancellationToken)
     {
         var stopwatch = Stopwatch.StartNew();
-        var (target, error) = await Resolve(container, name, cancellationToken);
+        var (target, error) = await Resolve(providerId, container, name, cancellationToken);
         if (target is null)
         {
             return new(null, stopwatch.ElapsedMilliseconds, error);
         }
 
-        // Before reading the blob: a sensitive blob is opened only for users with the sensitive permission.
+        // Before reading the item: a sensitive item is opened only for users with the sensitive permission.
         bool sensitive = target.SensitiveBy is not null;
         if (sensitive && !user.CanViewSensitive)
         {
             return new(null, stopwatch.ElapsedMilliseconds, FileExplorerError.Sensitive);
         }
 
-        string fileName = StorageBlobAddress.FileName(target.Name);
+        string fileName = StorageItemAddress.FileName(target.Name);
         string kind = FileContentKinds.Classify(fileName);
         if (kind == FileContentKinds.NONE)
         {
@@ -322,12 +333,13 @@ public sealed class StorageAccountService(
         }
 
         var limits = FileContentLimitsSnapshot.From(options.CurrentValue.Content);
-        long size = target.Properties.ContentLength;
+        long size = target.Properties.Size;
         if (kind == FileContentKinds.IMAGE && size > limits.MaxImageBytes)
         {
             return new(null, stopwatch.ElapsedMilliseconds, FileExplorerError.TooLarge);
         }
 
+        string rootId = target.RootId;
         FileContentDto? content;
         try
         {
@@ -339,14 +351,14 @@ public sealed class StorageAccountService(
                     byte[] bytes = FileContentReader.ReadBounded(stream, limits.MaxImageBytes, out bool exceeded);
                     return exceeded
                         ? null
-                        : new FileContentDto(StorageBlobAddress.ROOT_ID, target.Name, fileName, kind, size, bytes.Length, false, null,
+                        : new FileContentDto(rootId, target.Name, fileName, kind, size, bytes.Length, false, null,
                             null, null, null, FileContentKinds.ImageMediaTypes[Path.GetExtension(fileName)], Convert.ToBase64String(bytes));
                 }
 
                 var text = FileContentReader.ReadText(stream, limits);
                 return text.IsBinary
-                    ? new FileContentDto(StorageBlobAddress.ROOT_ID, target.Name, fileName, "binary", size, 0, false, null, null, null, null, null, null)
-                    : new FileContentDto(StorageBlobAddress.ROOT_ID, target.Name, fileName, kind, size, text.BytesRead,
+                    ? new FileContentDto(rootId, target.Name, fileName, "binary", size, 0, false, null, null, null, null, null, null)
+                    : new FileContentDto(rootId, target.Name, fileName, kind, size, text.BytesRead,
                         text.TruncatedBy is not null, text.TruncatedBy, text.Text, text.LineCount, text.Encoding, null, null);
             }, cancellationToken);
         }
@@ -373,7 +385,7 @@ public sealed class StorageAccountService(
                 Sensitive = true,
                 UserID = user.UserID,
                 UserName = user.UserName,
-                RootId = StorageBlobAddress.ROOT_ID,
+                RootId = rootId,
                 Container = target.Container,
                 Path = target.Name,
                 ViewedUtc = DateTime.UtcNow,
@@ -386,16 +398,18 @@ public sealed class StorageAccountService(
         return new(content, stopwatch.ElapsedMilliseconds, null);
     }
 
-    public async Task<FileDownloadCheckResult> CheckDownload(string? container, string? name, FileExplorerUser user, CancellationToken cancellationToken)
+    public async Task<FileDownloadCheckResult> CheckDownload(string? providerId, string? container, string? name, FileExplorerUser user,
+        CancellationToken cancellationToken)
     {
-        var (file, _, error) = await CheckDownloadTarget(container, name, user, cancellationToken);
+        var (file, _, error) = await CheckDownloadTarget(providerId, container, name, user, cancellationToken);
         return new(file, error);
     }
 
-    public async Task<FileDownloadOpenResult> OpenDownload(string? container, string? name, FileExplorerUser user, CancellationToken cancellationToken)
+    public async Task<FileDownloadOpenResult> OpenDownload(string? providerId, string? container, string? name, FileExplorerUser user,
+        CancellationToken cancellationToken)
     {
         long maxBytes = FileExplorerService.ClampDownloadBytes(options.CurrentValue.Download?.MaxBytes);
-        var (file, target, error) = await CheckDownloadTarget(container, name, user, cancellationToken);
+        var (file, target, error) = await CheckDownloadTarget(providerId, container, name, user, cancellationToken);
         if (file is null || target is null)
         {
             return new(null, null, maxBytes, error);
@@ -418,7 +432,7 @@ public sealed class StorageAccountService(
             Sensitive = file.Sensitive,
             UserID = user.UserID,
             UserName = user.UserName,
-            RootId = StorageBlobAddress.ROOT_ID,
+            RootId = target.RootId,
             Container = target.Container,
             Path = target.Name,
             ViewedUtc = DateTime.UtcNow,
@@ -430,14 +444,16 @@ public sealed class StorageAccountService(
         return new(file, stream, maxBytes, null);
     }
 
-    public async Task<FileDeleteResult> DeleteBlob(string? container, string? name, FileExplorerUser user, CancellationToken cancellationToken)
+    public async Task<FileDeleteResult> DeleteItem(string? providerId, string? container, string? name, FileExplorerUser user,
+        CancellationToken cancellationToken)
     {
         var stopwatch = Stopwatch.StartNew();
+        string rootId = StorageItemAddress.RootId(FindProvider(providerId)?.Id ?? "");
         FileDeleteResult Fail(FileExplorerError error)
         {
-            logger.LogWarning("File Explorer refused a blob delete by user {UserID} ({UserName}) of {Container}/{Name}: {Code}",
-                user.UserID, user.UserName, container, name, error.Code);
-            return new(StorageBlobAddress.ROOT_ID, name ?? "", false, stopwatch.ElapsedMilliseconds, error);
+            logger.LogWarning("File Explorer refused an item delete by user {UserID} ({UserName}) of {ProviderId}:{Container}/{Name}: {Code}",
+                user.UserID, user.UserName, providerId, container, name, error.Code);
+            return new(rootId, name ?? "", false, stopwatch.ElapsedMilliseconds, error);
         }
 
         if (!options.CurrentValue.Delete.Enabled)
@@ -450,13 +466,13 @@ public sealed class StorageAccountService(
             return Fail(FileExplorerError.DeleteNotPermitted);
         }
 
-        var (target, error) = await Resolve(container, name, cancellationToken);
+        var (target, error) = await Resolve(providerId, container, name, cancellationToken);
         if (target is null)
         {
             return Fail(error!);
         }
 
-        // A registered path that could not be resolved may serve this blob: fail closed, never delete a possibly mapped blob.
+        // A registered path that could not be resolved may serve this item: fail closed, never delete a possibly mapped item.
         if (!target.MappingsComplete)
         {
             return Fail(FileExplorerError.MappingsUnresolved);
@@ -476,21 +492,20 @@ public sealed class StorageAccountService(
 
         try
         {
-            // Only the blob that passed the checks (ETag); snapshots are not deleted, so a blob with snapshots fails (409).
-            _ = await target.Client.DeleteAsync(DeleteSnapshotsOption.None,
-                new BlobRequestConditions { IfMatch = target.Properties.ETag }, cancellationToken);
+            // Only the version that passed the checks.
+            await target.Provider.Delete(target.Container, target.Name, target.Properties.Version, cancellationToken);
         }
-        catch (RequestFailedException ex) when (ex.Status == 404)
+        catch (ExternalStorageException ex) when (ex.Code == ExternalStorageErrorCode.NotFound)
         {
             return Fail(FileExplorerError.From(PathErrorCode.NotFound));
         }
-        catch (RequestFailedException ex) when (ex.Status == 412)
+        catch (ExternalStorageException ex) when (ex.Code == ExternalStorageErrorCode.Changed)
         {
-            return Fail(FileExplorerError.BlobChanged);
+            return Fail(FileExplorerError.ItemChanged);
         }
         catch (Exception ex) when (IsStorageFailure(ex, cancellationToken))
         {
-            logger.LogWarning(ex, "File Explorer could not delete blob {Container}/{Name}", target.Container, target.Name);
+            logger.LogWarning(ex, "File Explorer could not delete {ProviderId} item {Container}/{Name}", target.Provider.Id, target.Container, target.Name);
             return Fail(FileExplorerError.DeleteFailed);
         }
 
@@ -498,21 +513,21 @@ public sealed class StorageAccountService(
         {
             UserID = user.UserID,
             UserName = user.UserName,
-            RootId = StorageBlobAddress.ROOT_ID,
+            RootId = rootId,
             Container = target.Container,
             Path = target.Name,
             DeletedUtc = DateTime.UtcNow,
-            Size = target.Properties.ContentLength,
+            Size = target.Properties.Size,
             Sensitive = sensitive,
         });
 
-        return new(StorageBlobAddress.ROOT_ID, target.Name, true, stopwatch.ElapsedMilliseconds, null);
+        return new(rootId, target.Name, true, stopwatch.ElapsedMilliseconds, null);
     }
 
-    private async Task<(FileDownloadInfo? File, BlobTarget? Target, FileExplorerError? Error)> CheckDownloadTarget(
-        string? container, string? name, FileExplorerUser user, CancellationToken cancellationToken)
+    private async Task<(FileDownloadInfo? File, ItemTarget? Target, FileExplorerError? Error)> CheckDownloadTarget(
+        string? providerId, string? container, string? name, FileExplorerUser user, CancellationToken cancellationToken)
     {
-        var (target, error) = await Resolve(container, name, cancellationToken);
+        var (target, error) = await Resolve(providerId, container, name, cancellationToken);
         if (target is null)
         {
             return (null, null, error);
@@ -521,33 +536,35 @@ public sealed class StorageAccountService(
         bool sensitive = target.SensitiveBy is not null;
         if (sensitive && !user.CanViewSensitive)
         {
-            logger.LogWarning("File Explorer refused a sensitive blob download by user {UserID} ({UserName}) of {Container}/{Name}",
-                user.UserID, user.UserName, target.Container, target.Name);
+            logger.LogWarning("File Explorer refused a sensitive item download by user {UserID} ({UserName}) of {ProviderId}:{Container}/{Name}",
+                user.UserID, user.UserName, target.Provider.Id, target.Container, target.Name);
             return (null, null, FileExplorerError.SensitiveDownload);
         }
 
-        if (target.Properties.ContentLength > FileExplorerService.ClampDownloadBytes(options.CurrentValue.Download?.MaxBytes))
+        if (target.Properties.Size > FileExplorerService.ClampDownloadBytes(options.CurrentValue.Download?.MaxBytes))
         {
             return (null, null, FileExplorerError.TooLargeToDownload);
         }
 
-        return (new FileDownloadInfo(StorageBlobAddress.ROOT_ID, target.Name, StorageBlobAddress.FileName(target.Name),
-            target.Properties.ContentLength, sensitive), target, null);
+        return (new FileDownloadInfo(target.RootId, target.Name, StorageItemAddress.FileName(target.Name),
+            target.Properties.Size, sensitive), target, null);
     }
 
     /// <summary>
-    /// The one gate for single-blob commands: account, address rules, hidden list (reported as not found), mapped blobs (refused:
-    /// they belong to the Files tab), then the blob's properties (it must exist). Sensitive and delete-disabled matches are returned
-    /// for the caller to apply.
+    /// The one gate for single-item commands: provider, account, address rules, hidden list (reported as not found), mapped items
+    /// (refused: they belong to the Files tab), then the item's properties (it must exist). Sensitive and delete-disabled matches are
+    /// returned for the caller to apply.
     /// </summary>
-    private async Task<(BlobTarget? Target, FileExplorerError? Error)> Resolve(string? container, string? name, CancellationToken cancellationToken)
+    private async Task<(ItemTarget? Target, FileExplorerError? Error)> Resolve(string? providerId, string? container, string? name,
+        CancellationToken cancellationToken)
     {
-        if (clientFactory.GetClient() is not { } client)
+        var (provider, providerError) = ConfiguredProvider(providerId);
+        if (provider is null)
         {
-            return (null, FileExplorerError.NoStorageAccount);
+            return (null, providerError);
         }
 
-        if (!StorageBlobAddress.IsValidContainer(container) || !StorageBlobAddress.IsValidBlobName(name))
+        if (!IsValidContainer(provider, container) || !StorageItemAddress.IsWithinItemNameLimits(name) || !provider.IsValidItemName(name!))
         {
             return (null, FileExplorerError.From(PathErrorCode.InvalidPath));
         }
@@ -560,92 +577,109 @@ public sealed class StorageAccountService(
 
         try
         {
-            var mappings = await mappingProvider.GetMappings(client, cancellationToken);
-            var classifier = new BlobMappingClassifier(mappings.Mappings);
-            var classification = classifier.Classify(container!, name!);
+            var mappings = await GetMappings(provider, cancellationToken);
+            var classification = new ItemMappingClassifier(mappings.Mappings).Classify(container!, name!);
             if (classification.IsMapped)
             {
-                return (null, FileExplorerError.MappedBlob);
+                return (null, FileExplorerError.MappedItem);
             }
 
-            var blob = client.GetBlobContainerClient(container).GetBlobClient(name);
-            // The client must address exactly the blob the checks ran on (no URI normalization moved it).
-            if (!string.Equals(blob.BlobContainerName, container, StringComparison.Ordinal)
-                || !string.Equals(blob.Name, name, StringComparison.Ordinal)
-                || !string.Equals(blob.AccountName, client.AccountName, StringComparison.Ordinal))
-            {
-                return (null, FileExplorerError.From(PathErrorCode.InvalidPath));
-            }
-
-            BlobProperties properties = await blob.GetPropertiesAsync(cancellationToken: cancellationToken);
-            return (new BlobTarget(container!, name!, blob, properties, classification, lists.SensitiveMatch(container!, name!),
+            var properties = await provider.GetProperties(container!, name!, cancellationToken);
+            return (new ItemTarget(provider, container!, name!, properties, classification, lists.SensitiveMatch(container!, name!),
                 lists.DeleteDisabledMatch(container!, name!), mappings.Unresolved.Count == 0), null);
         }
-        catch (RequestFailedException ex) when (ex.Status == 404)
+        catch (ExternalStorageException ex) when (ex.Code == ExternalStorageErrorCode.NotFound)
         {
             return (null, FileExplorerError.From(PathErrorCode.NotFound));
         }
         catch (Exception ex) when (IsStorageFailure(ex, cancellationToken))
         {
-            logger.LogWarning(ex, "File Explorer could not read blob {Container}/{Name}", container, name);
+            logger.LogWarning(ex, "File Explorer could not read {ProviderId} item {Container}/{Name}", provider.Id, container, name);
             return (null, FileExplorerError.From(PathErrorCode.Unreadable));
         }
     }
 
-    /// <summary>
-    /// Reads only the version that passed the checks: a blob replaced since then fails with 412 instead of being read.
-    /// </summary>
-    private static Task<Stream> OpenRead(BlobTarget target, CancellationToken cancellationToken) =>
-        target.Client.OpenReadAsync(new BlobOpenReadOptions(allowModifications: false)
-        {
-            Conditions = new BlobRequestConditions { IfMatch = target.Properties.ETag },
-        }, cancellationToken);
-
-    private FileExplorerError ReadFailure(Exception ex, BlobTarget target)
+    private (IExternalStorageProvider? Provider, FileExplorerError? Error) ConfiguredProvider(string? providerId)
     {
-        if (ex is RequestFailedException { Status: 404 })
+        if (FindProvider(providerId) is not { } provider)
+        {
+            return (null, FileExplorerError.UnknownStorageProvider);
+        }
+
+        return provider.IsConfigured ? (provider, null) : (null, FileExplorerError.NoStorageAccount);
+    }
+
+    /// <summary>
+    /// A provider without a mapping provider fails closed: its mappings count as unresolved, so deletes are refused
+    /// (items CMS.IO serves could otherwise be classified as unmapped).
+    /// </summary>
+    private Task<StorageMappings> GetMappings(IExternalStorageProvider provider, CancellationToken cancellationToken) =>
+        mappingProviders.FirstOrDefault(m => string.Equals(m.ProviderId, provider.Id, StringComparison.Ordinal)) is { } mappingProvider
+            ? mappingProvider.GetMappings(cancellationToken)
+            : Task.FromResult(new StorageMappings([], [NO_MAPPING_PROVIDER]));
+
+    /// <summary>
+    /// Unresolved entry reported when a provider has no registered <see cref="IExternalStorageMappingProvider"/>.
+    /// </summary>
+    internal const string NO_MAPPING_PROVIDER = "(no mapping provider registered)";
+
+    private static bool IsValidContainer(IExternalStorageProvider provider, string? container) =>
+        StorageItemAddress.IsWithinContainerLimits(container) && provider.IsValidContainer(container!);
+
+    /// <summary>
+    /// Reads only the version that passed the checks: an item replaced since then fails with <see cref="ExternalStorageErrorCode.Changed"/>.
+    /// </summary>
+    private static Task<Stream> OpenRead(ItemTarget target, CancellationToken cancellationToken) =>
+        target.Provider.OpenRead(target.Container, target.Name, target.Properties.Version, cancellationToken);
+
+    private FileExplorerError ReadFailure(Exception ex, ItemTarget target)
+    {
+        if (ex is ExternalStorageException { Code: ExternalStorageErrorCode.NotFound })
         {
             return FileExplorerError.From(PathErrorCode.NotFound);
         }
 
-        if (ex is RequestFailedException { Status: 412 })
+        if (ex is ExternalStorageException { Code: ExternalStorageErrorCode.Changed })
         {
-            return FileExplorerError.BlobChanged;
+            return FileExplorerError.ItemChanged;
         }
 
-        logger.LogWarning(ex, "File Explorer could not read blob {Container}/{Name}", target.Container, target.Name);
+        logger.LogWarning(ex, "File Explorer could not read {ProviderId} item {Container}/{Name}", target.Provider.Id, target.Container, target.Name);
         return FileExplorerError.From(PathErrorCode.Unreadable);
     }
 
-    private BlobLists CreateLists()
+    private ItemLists CreateLists()
     {
         var current = options.CurrentValue;
-        return new BlobLists(
+        return new ItemLists(
             new HiddenPathMatcher(ListOptionsMerger.Merge(FileExplorerDefaults.HiddenPaths, current.HiddenPaths)),
             new SensitivePathMatcher(ListOptionsMerger.Merge(FileExplorerDefaults.SensitivePaths, current.SensitivePaths)),
             new DeleteDisabledPathMatcher(ListOptionsMerger.Merge(FileExplorerDefaults.DeleteDisabledPaths, current.DeleteDisabledPaths)));
     }
 
-    private static IReadOnlyList<string> RegisteredPaths(BlobMappingClassifier classifier, string container) =>
+    private static IReadOnlyList<string> RegisteredPaths(ItemMappingClassifier classifier, string container) =>
         [.. classifier.MappingsFor(container).Select(m => m.RegisteredPath)];
 
     /// <summary>
-    /// Failures reported as fixed errors. The SDK throws its own exception types, so anything but the caller's cancellation counts.
+    /// Failures reported as fixed errors. Providers may throw their own exception types, so anything but the caller's cancellation counts.
     /// </summary>
     private static bool IsStorageFailure(Exception ex, CancellationToken cancellationToken) =>
         ex is not OutOfMemoryException && !(ex is OperationCanceledException && cancellationToken.IsCancellationRequested);
 
     private static string? NullIfEmpty(string? value) => string.IsNullOrEmpty(value) ? null : value;
 
-    private sealed record BlobTarget(
+    private sealed record ItemTarget(
+        IExternalStorageProvider Provider,
         string Container,
         string Name,
-        BlobClient Client,
-        BlobProperties Properties,
-        BlobClassification Classification,
+        ExternalStorageItemProperties Properties,
+        ItemClassification Classification,
         string? SensitiveBy,
         string? DeleteDisabledBy,
-        bool MappingsComplete);
+        bool MappingsComplete)
+    {
+        public string RootId => StorageItemAddress.RootId(Provider.Id);
+    }
 
     private sealed class GroupTotals
     {
@@ -668,35 +702,4 @@ public sealed class StorageAccountService(
             }
         }
     }
-}
-
-/// <summary>
-/// The Files tab's lists applied to a blob (see <see cref="StorageBlobAddress.ListScopes"/>): a match in any scope counts.
-/// </summary>
-public sealed class BlobLists(HiddenPathMatcher hidden, SensitivePathMatcher sensitive, DeleteDisabledPathMatcher deleteDisabled)
-{
-    private readonly HiddenPathMatcher hidden = hidden;
-    private readonly SensitivePathMatcher sensitive = sensitive;
-    private readonly DeleteDisabledPathMatcher deleteDisabled = deleteDisabled;
-
-    /// <summary>
-    /// Fails closed: a match timeout counts as hidden.
-    /// </summary>
-    public bool IsHidden(string container, string name)
-    {
-        try
-        {
-            return StorageBlobAddress.ListScopes(container, name).Any(hidden.IsHidden);
-        }
-        catch (System.Text.RegularExpressions.RegexMatchTimeoutException)
-        {
-            return true;
-        }
-    }
-
-    public string? SensitiveMatch(string container, string name) =>
-        StorageBlobAddress.ListScopes(container, name).Select(sensitive.FindMatch).FirstOrDefault(m => m is not null);
-
-    public string? DeleteDisabledMatch(string container, string name) =>
-        StorageBlobAddress.ListScopes(container, name).Select(deleteDisabled.FindMatch).FirstOrDefault(m => m is not null);
 }

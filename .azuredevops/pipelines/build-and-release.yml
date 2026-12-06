@@ -95,12 +95,12 @@ stages:
             parameters:
               Configuration: $(Configuration)
               artifacts:
-                - Core:
-                  artifactName: "Kentico-Xperience-Labs-FileExplorer"
-                  projectPath: "src/Kentico.Xperience.Labs.FileExplorer"
                 - Admin:
                   artifactName: "Kentico-Xperience-Labs-FileExplorer-Admin"
                   projectPath: "src/Kentico.Xperience.Labs.FileExplorer.Admin"
+                - AzureStorageAdmin:
+                  artifactName: "Kentico-Xperience-Labs-FileExplorer-AzureStorage-Admin"
+                  projectPath: "src/Kentico.Xperience.Labs.FileExplorer.AzureStorage.Admin"
 
   - ${{ if eq(variables['Build.SourceBranch'], 'refs/heads/main') }}:
       - stage: PublishNuGetPackages

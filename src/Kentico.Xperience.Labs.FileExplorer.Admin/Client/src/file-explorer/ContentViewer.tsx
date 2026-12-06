@@ -21,7 +21,7 @@ import { useExplorerCommand } from "./useExplorerCommand";
 interface ContentViewerProps {
   /** Shown as the title and data attributes; also the default request (ReadContent). */
   target: NodeRef;
-  /** Loads the contents with another command (e.g. a storage account blob). */
+  /** Loads the contents with another command (e.g. an external storage item). */
   request?: ContentRequest;
   limits: ContentLimits | null;
   OnClose: () => void;

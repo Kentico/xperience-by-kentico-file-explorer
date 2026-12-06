@@ -521,7 +521,7 @@
   margin: 0;
 }
 
-/* Storage account: reuses the Files grid (tree | scan results or viewer | attributes). */
+/* External storage: reuses the Files grid (tree | scan results or viewer | attributes). */
 :where(.file-explorer__section-title) {
   margin-top: var(--fe-space-s);
 }

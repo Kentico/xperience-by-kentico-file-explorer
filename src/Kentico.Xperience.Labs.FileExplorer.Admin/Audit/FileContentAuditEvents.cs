@@ -44,17 +44,17 @@ public sealed record FileContentView
     public string UserName { get; init; } = "";
 
     /// <summary>
-    /// Root id, e.g. <c>content</c>, <c>web</c>, <c>mapped-assets-media</c>; <c>storage-account</c> for a blob read from the storage account view.
+    /// Root id, e.g. <c>content</c>, <c>web</c>, <c>mapped-assets-media</c>; <c>storage-{provider id}</c> (e.g. <c>storage-azure</c>) for an item read from an external storage tab.
     /// </summary>
     public string RootId { get; init; } = "";
 
     /// <summary>
-    /// Root-relative path with <c>/</c> separators; the blob name (as stored) when <see cref="Container"/> is set.
+    /// Root-relative path with <c>/</c> separators; the item name (as stored) when <see cref="Container"/> is set.
     /// </summary>
     public string Path { get; init; } = "";
 
     /// <summary>
-    /// Blob container, set only for blobs read from the storage account view (<see cref="RootId"/> <c>storage-account</c>).
+    /// External storage container, set only for items read from an external storage tab (<see cref="RootId"/> <c>storage-{provider id}</c>).
     /// </summary>
     public string? Container { get; init; }
 
@@ -80,7 +80,7 @@ public sealed record FileContentView
 }
 
 /// <summary>
-/// Views of one user, raised together when batching is on (<c>FileExplorer:Audit:BatchInterval</c>).
+/// Views of one user, raised together when batching is on (<c>KenticoLabsFileExplorer:Audit:BatchInterval</c>).
 /// </summary>
 public sealed record FileContentViewBatch
 {
@@ -169,17 +169,17 @@ public sealed record FileDeletion
     public string UserName { get; init; } = "";
 
     /// <summary>
-    /// Root id, e.g. <c>content</c>, <c>mapped-assets-media</c>; <c>storage-account</c> for a blob deleted from the storage account view.
+    /// Root id, e.g. <c>content</c>, <c>mapped-assets-media</c>; <c>storage-{provider id}</c> (e.g. <c>storage-azure</c>) for an item deleted from an external storage tab.
     /// </summary>
     public string RootId { get; init; } = "";
 
     /// <summary>
-    /// Root-relative path with <c>/</c> separators; the blob name (as stored) when <see cref="Container"/> is set.
+    /// Root-relative path with <c>/</c> separators; the item name (as stored) when <see cref="Container"/> is set.
     /// </summary>
     public string Path { get; init; } = "";
 
     /// <summary>
-    /// Blob container, set only for blobs deleted from the storage account view (<see cref="RootId"/> <c>storage-account</c>).
+    /// External storage container, set only for items deleted from an external storage tab (<see cref="RootId"/> <c>storage-{provider id}</c>).
     /// </summary>
     public string? Container { get; init; }
 

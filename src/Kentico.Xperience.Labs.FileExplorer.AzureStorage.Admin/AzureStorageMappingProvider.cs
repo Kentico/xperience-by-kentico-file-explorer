@@ -1,46 +1,44 @@
-using Azure.Storage.Blobs;
-
 using CMS.Core;
 using CMS.IO;
 
-using Kentico.Xperience.AzureStorage;
+using Kentico.Xperience.Labs.FileExplorer.ExternalStorage;
 using Kentico.Xperience.Labs.FileExplorer.FileSystem;
 
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Logging;
 
-namespace Kentico.Xperience.Labs.FileExplorer.StorageAccount;
+using AzureDirectory = Kentico.Xperience.AzureStorage.Directory;
+using AzureStoragePathMappingOptions = Kentico.Xperience.AzureStorage.AzureStoragePathMappingOptions;
+
+namespace Kentico.Xperience.Labs.FileExplorer.AzureStorage;
 
 /// <summary>
 /// Turns every <see cref="IStoragePathRegistry"/> registration into the container + blob prefix CMS.IO uses for it in this environment.
-/// </summary>
-public interface IStorageAccountMappingProvider
-{
-    public Task<StorageMappings> GetMappings(BlobServiceClient client, CancellationToken cancellationToken);
-}
-
-/// <summary>
 /// Container: <c>CustomRootPath</c> (lower case) of the provider CMS.IO resolves for the registered path; without one, the
 /// <c>CMSAzureRootContainer</c> setting, else <c>cmsroot</c> when that container exists, else <c>cmsstorage</c> (the provider's own
-/// fallback). Prefix: <see cref="AzureStorage.Directory.GetBlobPathFromPath"/> of the full path. Paths whose
-/// provider is not Azure get a null container (they still shadow blobs below them, see <see cref="BlobMappingClassifier"/>).
+/// fallback). Prefix: <see cref="AzureDirectory.GetBlobPathFromPath"/> of the full path. Paths whose provider is not Azure get a null
+/// container (they still shadow blobs below them, see <see cref="ItemMappingClassifier"/>).
 /// </summary>
-public sealed class StorageAccountMappingProvider(
+public sealed class AzureStorageMappingProvider(
     IStoragePathRegistry storagePathRegistry,
     IWebHostEnvironment environment,
     IAppSettingsService appSettings,
-    ILogger<StorageAccountMappingProvider> logger) : IStorageAccountMappingProvider
+    IAzureStorageClientFactory clientFactory,
+    ILogger<AzureStorageMappingProvider> logger) : IExternalStorageMappingProvider
 {
     public const string ROOT_CONTAINER_SETTING = "CMSAzureRootContainer";
 
     private readonly IStoragePathRegistry storagePathRegistry = storagePathRegistry;
     private readonly IWebHostEnvironment environment = environment;
     private readonly IAppSettingsService appSettings = appSettings;
-    private readonly ILogger<StorageAccountMappingProvider> logger = logger;
+    private readonly IAzureStorageClientFactory clientFactory = clientFactory;
+    private readonly ILogger<AzureStorageMappingProvider> logger = logger;
 
-    public async Task<StorageMappings> GetMappings(BlobServiceClient client, CancellationToken cancellationToken)
+    public string ProviderId => AzureBlobStorageProvider.PROVIDER_ID;
+
+    public async Task<StorageMappings> GetMappings(CancellationToken cancellationToken)
     {
-        var result = new List<BlobPathMapping>();
+        var result = new List<StorageItemMapping>();
         var unresolved = new List<string>();
         string? defaultContainer = null;
         foreach (var registration in storagePathRegistry.GetRegistrations())
@@ -61,7 +59,7 @@ public sealed class StorageAccountMappingProvider(
                 {
                     container = provider.HasCustomRootPath && !string.IsNullOrWhiteSpace(provider.CustomRootPath)
                         ? provider.CustomRootPath.ToLowerInvariant()
-                        : defaultContainer ??= await DefaultContainer(client, cancellationToken);
+                        : defaultContainer ??= await DefaultContainer(cancellationToken);
                 }
             }
             catch (Exception ex) when (ex is not (OperationCanceledException or OutOfMemoryException))
@@ -71,8 +69,8 @@ public sealed class StorageAccountMappingProvider(
                 logger.LogWarning(ex, "File Explorer could not resolve the storage provider of {RegisteredPath}", registration.RegisteredPath);
             }
 
-            string prefix = BlobMappingClassifier.NormalizePrefix(AzureStorage.Directory.GetBlobPathFromPath(fullPath, false));
-            result.Add(new BlobPathMapping(registration.RegisteredPath, registration.PathType.ToString(), container, prefix));
+            string prefix = ItemMappingClassifier.NormalizePrefix(AzureDirectory.GetBlobPathFromPath(fullPath, false));
+            result.Add(new StorageItemMapping(registration.RegisteredPath, registration.PathType.ToString(), container, prefix));
         }
 
         return new StorageMappings(result, unresolved);
@@ -100,7 +98,7 @@ public sealed class StorageAccountMappingProvider(
         return FileExplorerRootProvider.ToVirtualFullPath(environment.ContentRootPath, registration.RegisteredPath);
     }
 
-    private async Task<string> DefaultContainer(BlobServiceClient client, CancellationToken cancellationToken)
+    private async Task<string> DefaultContainer(CancellationToken cancellationToken)
     {
         string? configured = appSettings[ROOT_CONTAINER_SETTING];
         if (!string.IsNullOrWhiteSpace(configured))
@@ -108,13 +106,13 @@ public sealed class StorageAccountMappingProvider(
             return configured.Trim().ToLowerInvariant();
         }
 
+        if (clientFactory.GetClient() is not { } client)
+        {
+            return AzureStoragePathMappingOptions.DEFAULT_CONTAINER_NAME;
+        }
+
         // Read-only check (HEAD); never creates the container.
         var exists = await client.GetBlobContainerClient("cmsroot").ExistsAsync(cancellationToken);
         return exists.Value ? "cmsroot" : AzureStoragePathMappingOptions.DEFAULT_CONTAINER_NAME;
     }
 }
-
-/// <param name="Mappings">Resolved registered paths with their container and blob prefix.</param>
-/// <param name="Unresolved">Registered paths whose full path or provider could not be resolved. Blobs they serve may be classified as
-/// unmapped, so the service refuses deletes while any are unresolved.</param>
-public sealed record StorageMappings(IReadOnlyList<BlobPathMapping> Mappings, IReadOnlyList<string> Unresolved);

@@ -1,13 +1,13 @@
+using Kentico.Xperience.Labs.FileExplorer.ExternalStorage;
 using Kentico.Xperience.Labs.FileExplorer.FileSystem;
-using Kentico.Xperience.Labs.FileExplorer.StorageAccount;
 
 namespace Kentico.Xperience.Labs.FileExplorer.Tests;
 
-public class BlobMappingClassifierTests
+public class ItemMappingClassifierTests
 {
-    private static BlobMappingClassifier Sut(params BlobPathMapping[] mappings) => new(mappings);
+    private static ItemMappingClassifier Sut(params StorageItemMapping[] mappings) => new(mappings);
 
-    private static BlobPathMapping Azure(string path, string container, string prefix) => new(path, "SharedPersistent", container, prefix);
+    private static StorageItemMapping Azure(string path, string container, string prefix) => new(path, "SharedPersistent", container, prefix);
 
     [Test]
     public void Blob_Under_Mapping_Prefix_In_Its_Container_Is_Mapped()
@@ -30,8 +30,8 @@ public class BlobMappingClassifierTests
 
         Assert.Multiple(() =>
         {
-            Assert.That(sut.Classify("default", "assets/media-old/a.png").Reason, Is.EqualTo(BlobClassificationReasons.NO_MAPPING));
-            Assert.That(sut.Classify("default", "assets/media").Reason, Is.EqualTo(BlobClassificationReasons.NO_MAPPING));
+            Assert.That(sut.Classify("default", "assets/media-old/a.png").Reason, Is.EqualTo(ItemClassificationReasons.NO_MAPPING));
+            Assert.That(sut.Classify("default", "assets/media").Reason, Is.EqualTo(ItemClassificationReasons.NO_MAPPING));
         });
     }
 
@@ -41,7 +41,7 @@ public class BlobMappingClassifierTests
         var sut = Sut(Azure("~/assets/media", "default", "assets/media"));
 
         Assert.That(sut.Classify("support-dead-letters", "assets/media/a.png").Reason,
-            Is.EqualTo(BlobClassificationReasons.UNUSED_CONTAINER));
+            Is.EqualTo(ItemClassificationReasons.UNUSED_CONTAINER));
     }
 
     [Test]
@@ -49,7 +49,7 @@ public class BlobMappingClassifierTests
     {
         var sut = Sut(Azure("~/assets/media", "default", "assets/media"));
 
-        Assert.That(sut.Classify("default", "old-feature/export.json").Reason, Is.EqualTo(BlobClassificationReasons.NO_MAPPING));
+        Assert.That(sut.Classify("default", "old-feature/export.json").Reason, Is.EqualTo(ItemClassificationReasons.NO_MAPPING));
     }
 
     [Test]
@@ -57,13 +57,13 @@ public class BlobMappingClassifierTests
     {
         var sut = Sut(
             Azure("~/assets", "default", "assets"),
-            new BlobPathMapping("~/assets/temp", "SharedTemp", null, "assets/temp"));
+            new StorageItemMapping("~/assets/temp", "SharedTemp", null, "assets/temp"));
 
         var result = sut.Classify("default", "assets/temp/x.tmp");
 
         Assert.Multiple(() =>
         {
-            Assert.That(result.Reason, Is.EqualTo(BlobClassificationReasons.SHADOWED));
+            Assert.That(result.Reason, Is.EqualTo(ItemClassificationReasons.SHADOWED));
             Assert.That(result.Mapping?.RegisteredPath, Is.EqualTo("~/assets/temp"));
             Assert.That(sut.Classify("default", "assets/x.png").IsMapped, Is.True);
         });
@@ -79,7 +79,7 @@ public class BlobMappingClassifierTests
         Assert.Multiple(() =>
         {
             Assert.That(sut.Classify("private", "assets/private/a.pdf").IsMapped, Is.True);
-            Assert.That(sut.Classify("default", "assets/private/a.pdf").Reason, Is.EqualTo(BlobClassificationReasons.SHADOWED));
+            Assert.That(sut.Classify("default", "assets/private/a.pdf").Reason, Is.EqualTo(ItemClassificationReasons.SHADOWED));
         });
     }
 
@@ -92,7 +92,7 @@ public class BlobMappingClassifierTests
     {
         var sut = Sut(Azure("~/assets/media", "default", "assets/media"));
 
-        Assert.That(sut.Classify("default", name).Reason, Is.EqualTo(BlobClassificationReasons.NOT_ADDRESSABLE));
+        Assert.That(sut.Classify("default", name).Reason, Is.EqualTo(ItemClassificationReasons.NOT_ADDRESSABLE));
     }
 
     [Test]
@@ -109,7 +109,7 @@ public class BlobMappingClassifierTests
         var sut = Sut(
             Azure("~/assets/media", "default", "assets/media"),
             Azure("~/App_Data/LuceneSearch", "default", "app_data/lucenesearch"),
-            new BlobPathMapping("~/App_Data/CMSTemp", "SharedTemp", null, "app_data/cmstemp"));
+            new StorageItemMapping("~/App_Data/CMSTemp", "SharedTemp", null, "app_data/cmstemp"));
 
         Assert.Multiple(() =>
         {
@@ -124,51 +124,60 @@ public class BlobMappingClassifierTests
     [TestCase("assets\\media", "assets/media")]
     [TestCase(null, "")]
     public void NormalizePrefix(string? input, string expected) =>
-        Assert.That(BlobMappingClassifier.NormalizePrefix(input), Is.EqualTo(expected));
+        Assert.That(ItemMappingClassifier.NormalizePrefix(input), Is.EqualTo(expected));
 }
 
-public class StorageBlobAddressTests
+public class StorageItemAddressTests
 {
     [TestCase("default", true)]
-    [TestCase("support-messages", true)]
-    [TestCase("$logs", true)]
-    [TestCase("ab", false)]
-    [TestCase("Default", false)]
-    [TestCase("a--b", false)]
-    [TestCase("-ab", false)]
-    [TestCase("ab-", false)]
-    [TestCase("a/b", false)]
-    [TestCase("../x", false)]
+    [TestCase("My Bucket.v2", true)]
+    [TestCase("", false)]
     [TestCase(null, false)]
-    public void Container_Names(string? name, bool valid) =>
-        Assert.That(StorageBlobAddress.IsValidContainer(name), Is.EqualTo(valid));
+    [TestCase("a/b", false)]
+    [TestCase("a\\b", false)]
+    [TestCase("a\u0000b", false)]
+    public void Container_Limits(string? name, bool valid) =>
+        Assert.That(StorageItemAddress.IsWithinContainerLimits(name), Is.EqualTo(valid));
 
     [Test]
-    public void Blob_Names() => Assert.Multiple(() =>
+    public void Container_Length_Limit() => Assert.Multiple(() =>
     {
-        Assert.That(StorageBlobAddress.IsValidBlobName("a/b.txt"), Is.True);
-        Assert.That(StorageBlobAddress.IsValidBlobName(""), Is.False);
-        Assert.That(StorageBlobAddress.IsValidBlobName(null), Is.False);
-        Assert.That(StorageBlobAddress.IsValidBlobName("a\u0000b"), Is.False);
-        Assert.That(StorageBlobAddress.IsValidBlobName(new string('a', 1025)), Is.False);
+        Assert.That(StorageItemAddress.IsWithinContainerLimits(new string('a', StorageItemAddress.MAX_CONTAINER_NAME_LENGTH)), Is.True);
+        Assert.That(StorageItemAddress.IsWithinContainerLimits(new string('a', StorageItemAddress.MAX_CONTAINER_NAME_LENGTH + 1)), Is.False);
     });
 
-    // The SDK builds a URI from the name: dot segments collapse and slashes are trimmed, so these would reach another blob.
-    [TestCase("../cmsroot/media/x.jpg")]
-    [TestCase("zzz/../media/x.jpg")]
-    [TestCase("media/./x.jpg")]
-    [TestCase("/media/x.jpg")]
-    [TestCase("media/x.jpg/")]
-    [TestCase("media//x.jpg")]
-    [TestCase("media\\x.jpg")]
-    [TestCase("..")]
-    public void Blob_Names_That_Would_Address_Another_Blob_Are_Refused(string name) =>
-        Assert.That(StorageBlobAddress.IsValidBlobName(name), Is.False);
+    [Test]
+    public void Item_Name_Limits() => Assert.Multiple(() =>
+    {
+        Assert.That(StorageItemAddress.IsWithinItemNameLimits("a/b.txt"), Is.True);
+        Assert.That(StorageItemAddress.IsWithinItemNameLimits("a/../b.txt"), Is.True, "syntax is the provider's rule");
+        Assert.That(StorageItemAddress.IsWithinItemNameLimits(""), Is.False);
+        Assert.That(StorageItemAddress.IsWithinItemNameLimits(null), Is.False);
+        Assert.That(StorageItemAddress.IsWithinItemNameLimits("a\u0000b"), Is.False);
+        Assert.That(StorageItemAddress.IsWithinItemNameLimits(new string('a', 1024)), Is.True);
+        Assert.That(StorageItemAddress.IsWithinItemNameLimits(new string('a', 1025)), Is.False);
+    });
 
     [Test]
-    public void List_Scopes_Are_Blob_Name_Then_Container_And_Name()
+    public void Prefix_And_Continuation_Limits() => Assert.Multiple(() =>
     {
-        var scopes = StorageBlobAddress.ListScopes("default", "App_Data\\Private//secrets.json");
+        Assert.That(StorageItemAddress.IsValidPrefix(null), Is.True);
+        Assert.That(StorageItemAddress.IsValidPrefix("a/b/"), Is.True);
+        Assert.That(StorageItemAddress.IsValidPrefix("a\u0001"), Is.False);
+        Assert.That(StorageItemAddress.IsValidPrefix(new string('a', 1025)), Is.False);
+        Assert.That(StorageItemAddress.IsValidContinuation(null), Is.True);
+        Assert.That(StorageItemAddress.IsValidContinuation(new string('a', StorageItemAddress.MAX_CONTINUATION_LENGTH)), Is.True);
+        Assert.That(StorageItemAddress.IsValidContinuation(new string('a', StorageItemAddress.MAX_CONTINUATION_LENGTH + 1)), Is.False);
+    });
+
+    [Test]
+    public void Root_Id_Names_The_Provider() =>
+        Assert.That(StorageItemAddress.RootId("azure"), Is.EqualTo("storage-azure"));
+
+    [Test]
+    public void List_Scopes_Are_Item_Name_Then_Container_And_Name()
+    {
+        var scopes = StorageItemAddress.ListScopes("default", "App_Data\\Private//secrets.json");
 
         Assert.Multiple(() =>
         {
@@ -182,12 +191,12 @@ public class StorageBlobAddressTests
     [TestCase("a/", "a")]
     [TestCase("a\\b.txt", "b.txt")]
     public void File_Name(string name, string expected) =>
-        Assert.That(StorageBlobAddress.FileName(name), Is.EqualTo(expected));
+        Assert.That(StorageItemAddress.FileName(name), Is.EqualTo(expected));
 }
 
-public class BlobListsTests
+public class ItemListsTests
 {
-    private static BlobLists Sut(string[]? hidden = null, string[]? sensitive = null, string[]? deleteDisabled = null) =>
+    private static ItemLists Sut(string[]? hidden = null, string[]? sensitive = null, string[]? deleteDisabled = null) =>
         new(new HiddenPathMatcher(hidden ?? []), new SensitivePathMatcher(sensitive ?? []), new DeleteDisabledPathMatcher(deleteDisabled ?? []));
 
     [Test]

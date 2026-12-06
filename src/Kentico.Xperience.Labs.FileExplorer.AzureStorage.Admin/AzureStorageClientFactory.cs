@@ -1,16 +1,16 @@
 using Azure.Storage;
 using Azure.Storage.Blobs;
 
-using Kentico.Xperience.AzureStorage;
-
 using Microsoft.Extensions.Logging;
 
-namespace Kentico.Xperience.Labs.FileExplorer.StorageAccount;
+using AccountInfo = Kentico.Xperience.AzureStorage.AccountInfo;
+
+namespace Kentico.Xperience.Labs.FileExplorer.AzureStorage;
 
 /// <summary>
 /// The Azure storage account client, or null when this environment has none. Never throws.
 /// </summary>
-public interface IStorageAccountClientFactory
+public interface IAzureStorageClientFactory
 {
     /// <summary>
     /// True when an account name and shared key are configured. No network call.
@@ -27,9 +27,9 @@ public interface IStorageAccountClientFactory
 /// <c>CMSAzureBlobEndPoint</c> settings), with a shared key, like Kentico.Xperience.AzureStorage's default provider. Token credentials
 /// (<c>AddAzureStorageCredential</c>) are not used: such hosts show the view as not configured.
 /// </summary>
-public sealed class AzureStorageAccountClientFactory(ILogger<AzureStorageAccountClientFactory> logger) : IStorageAccountClientFactory
+public sealed class AzureStorageClientFactory(ILogger<AzureStorageClientFactory> logger) : IAzureStorageClientFactory
 {
-    private readonly ILogger<AzureStorageAccountClientFactory> logger = logger;
+    private readonly ILogger<AzureStorageClientFactory> logger = logger;
     private readonly Lock gate = new();
     private BlobServiceClient? client;
     private bool created;

@@ -16,6 +16,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Kentico.Xperience.Labs.FileExplorer.Admin\Kentico.Xperience.Labs.FileExplorer.Admin.csproj" />
+    <ProjectReference Include="..\..\src\Kentico.Xperience.Labs.FileExplorer.AzureStorage.Admin\Kentico.Xperience.Labs.FileExplorer.AzureStorage.Admin.csproj" />
   </ItemGroup>
 
 </Project>

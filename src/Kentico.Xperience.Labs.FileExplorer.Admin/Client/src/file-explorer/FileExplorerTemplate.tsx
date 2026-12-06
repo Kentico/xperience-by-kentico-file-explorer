@@ -12,9 +12,14 @@ import { StorageAccountView } from "./StorageAccountView";
 import type { FileExplorerClientProperties } from "./types";
 import "./file-explorer.css";
 
-type Tab = "files" | "storage" | "assemblies";
+/** "files", "assemblies", or "storage-{provider id}". */
+type Tab = string;
 
-/** File Explorer (Labs): files tree, search, viewer, download, single-file delete, storage account, and assembly versions. */
+function storageTab(providerId: string): Tab {
+  return `storage-${providerId}`;
+}
+
+/** File Explorer (Labs): files tree, search, viewer, download, single-file delete, external storage (one tab per provider), and assembly versions. */
 export const FileExplorerTemplate = (props: FileExplorerClientProperties) => {
   const [tab, setTab] = useState<Tab>("files");
   // Delete is the only write: shown as on only when it is turned on and this user may delete.
@@ -25,12 +30,14 @@ export const FileExplorerTemplate = (props: FileExplorerClientProperties) => {
     deleteEnabled: props.deleteEnabled,
     maxDownloadBytes: props.maxDownloadBytes,
   };
-  // The Storage account tab needs Browse storage account (UI hint; every storage command checks it).
+  // One tab per storage the user may browse (UI hint; every storage command checks the provider's permission).
+  const storageProviders = props.storageProviders;
   const tabs: { id: Tab; label: string }[] = [
     { id: "files", label: "Files" },
-    ...(props.canBrowseStorageAccount
-      ? [{ id: "storage" as const, label: "Storage account" }]
-      : []),
+    ...storageProviders.map((p) => ({
+      id: storageTab(p.id),
+      label: p.displayName,
+    })),
     { id: "assemblies", label: "Assemblies" },
   ];
 
@@ -89,17 +96,19 @@ export const FileExplorerTemplate = (props: FileExplorerClientProperties) => {
           permissions={permissions}
         />
       </div>
-      {props.canBrowseStorageAccount && (
+      {storageProviders.map((p) => (
         // Mounted on first open, then kept so a scan survives tab switches.
-        <StorageTab active={tab === "storage"}>
+        <StorageTab key={p.id} active={tab === storageTab(p.id)}>
           <StorageAccountView
-            configured={props.storageAccountConfigured}
+            providerId={p.id}
+            displayName={p.displayName}
+            configured={p.configured}
             canViewSensitive={props.canViewSensitiveContents}
             contentLimits={props.contentLimits}
             permissions={permissions}
           />
         </StorageTab>
-      )}
+      ))}
       {tab === "assemblies" && <AssembliesView />}
     </div>
   );

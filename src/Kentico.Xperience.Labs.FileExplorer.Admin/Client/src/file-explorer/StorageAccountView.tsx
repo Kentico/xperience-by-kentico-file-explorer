@@ -27,15 +27,16 @@ import {
   type StorageSelection,
   StorageTree,
   accountNodeKey,
-  blobFolder,
-  blobKey,
+  itemFolder,
+  itemKey,
   folderKey,
 } from "./StorageTree";
 import {
   type ContentLimits,
   type FilePermissions,
+  type StorageAccountRequest,
   type StorageAccountResult,
-  type StorageBlobRef,
+  type StorageItemRef,
   type StoragePrefixGroup,
   type StorageScanRequest,
   type StorageScanResult,
@@ -44,13 +45,16 @@ import {
 import { useExplorerCommand } from "./useExplorerCommand";
 
 interface StorageAccountViewProps {
+  /** Sent with every storage command. */
+  providerId: string;
+  displayName: string;
   configured: boolean;
   canViewSensitive: boolean;
   contentLimits: ContentLimits | null;
   permissions: FilePermissions;
 }
 
-/** Adds a continued scan page to the earlier result: totals summed, folder groups merged, blobs appended. */
+/** Adds a continued scan page to the earlier result: totals summed, folder groups merged, items appended. */
 function mergeScan(
   earlier: StorageScanResult,
   next: StorageScanResult,
@@ -73,7 +77,7 @@ function mergeScan(
   }
   return {
     ...next,
-    blobsScanned: earlier.blobsScanned + next.blobsScanned,
+    itemsScanned: earlier.itemsScanned + next.itemsScanned,
     hiddenSkipped: earlier.hiddenSkipped + next.hiddenSkipped,
     mappedCount: earlier.mappedCount + next.mappedCount,
     mappedBytes: earlier.mappedBytes + next.mappedBytes,
@@ -83,8 +87,8 @@ function mergeScan(
       a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
     ),
     moreGroups: earlier.moreGroups + next.moreGroups,
-    blobs: [...earlier.blobs, ...next.blobs],
-    moreBlobs: earlier.moreBlobs + next.moreBlobs,
+    items: [...earlier.items, ...next.items],
+    moreItems: earlier.moreItems + next.moreItems,
     elapsedMs: earlier.elapsedMs + next.elapsedMs,
   };
 }
@@ -95,12 +99,14 @@ function folderLabel(container: string, prefix: string): string {
 }
 
 /**
- * Storage account (Azure Blob): every container, and the blobs no registered path maps (so the Files tab can't show them).
+ * One external storage (Azure Blob storage, S3, ...): every container, and the items no registered path maps (so the Files tab can't show them).
+ * Every command carries the provider id.
  * Same layout as the Files tab: tree | scan results (or viewer) | attributes.
- * Mapped blobs are counted only. Unmapped blobs can be viewed, downloaded and deleted with the same rules as files.
+ * Mapped items are counted only. Unmapped items can be viewed, downloaded and deleted with the same rules as files.
  */
 export const StorageAccountView = (props: StorageAccountViewProps) => {
   const run = useExplorerCommand();
+  const providerId = props.providerId;
   const [account, setAccount] = useState<StorageAccountResult | null>(null);
   const [accountLoading, setAccountLoading] = useState(false);
   const [scans, setScans] = useState<Partial<Record<string, ScanState>>>({});
@@ -110,7 +116,7 @@ export const StorageAccountView = (props: StorageAccountViewProps) => {
   const [selected, setSelected] = useState<StorageSelection | null>({
     kind: "account",
   });
-  const [viewing, setViewing] = useState<StorageBlobRef | null>(null);
+  const [viewing, setViewing] = useState<StorageItemRef | null>(null);
   const [pendingView, setPendingView] = useState(false);
   const [onlyUnmapped, setOnlyUnmapped] = useState(true);
   const [treeCollapsed, setTreeCollapsed] = useState(false);
@@ -123,9 +129,9 @@ export const StorageAccountView = (props: StorageAccountViewProps) => {
   const loadAccount = useCallback(() => {
     const controller = new AbortController();
     setAccountLoading(true);
-    run<StorageAccountResult, object>(
+    run<StorageAccountResult, StorageAccountRequest>(
       storageCommandNames.getAccount,
-      {},
+      { providerId },
       controller,
     )
       .then((response) => {
@@ -141,7 +147,7 @@ export const StorageAccountView = (props: StorageAccountViewProps) => {
         }
       });
     return controller;
-  }, [run]);
+  }, [run, providerId]);
 
   useEffect(() => {
     if (!props.configured) {
@@ -182,6 +188,7 @@ export const StorageAccountView = (props: StorageAccountViewProps) => {
         },
       }));
       const request: StorageScanRequest = {
+        providerId,
         container,
         prefix,
         token: earlier?.nextToken ?? null,
@@ -216,7 +223,7 @@ export const StorageAccountView = (props: StorageAccountViewProps) => {
           }
         });
     },
-    [run],
+    [run, providerId],
   );
 
   const expand = useCallback(
@@ -244,14 +251,14 @@ export const StorageAccountView = (props: StorageAccountViewProps) => {
 
   const select = (selection: StorageSelection) => {
     setSelected(selection);
-    const sameBlob =
+    const sameItem =
       viewing !== null &&
-      selection.kind === "blob" &&
-      blobKey(viewing) === blobKey(selection);
-    // Viewer open and another blob picked: hold the viewer column (placeholder) until its details say whether it opens,
+      selection.kind === "item" &&
+      itemKey(viewing) === itemKey(selection);
+    // Viewer open and another item picked: hold the viewer column (placeholder) until its details say whether it opens,
     // so the folder list doesn't flash in between.
-    setPendingView(viewing !== null && selection.kind === "blob" && !sameBlob);
-    if (!sameBlob) {
+    setPendingView(viewing !== null && selection.kind === "item" && !sameItem);
+    if (!sameItem) {
       setViewing(null);
     }
     if (selection.kind === "folder") {
@@ -280,7 +287,7 @@ export const StorageAccountView = (props: StorageAccountViewProps) => {
     scan(container, prefix);
   };
 
-  /** Refresh: the selected folder (or the selected blob's folder); with the account selected, everything. */
+  /** Refresh: the selected folder (or the selected item's folder); with the account selected, everything. */
   const refresh = () => {
     if (!selected || selected.kind === "account") {
       controllers.current.forEach((c) => {
@@ -296,12 +303,12 @@ export const StorageAccountView = (props: StorageAccountViewProps) => {
     if (selected.kind === "folder") {
       refreshFolder(selected.container, selected.prefix);
     } else {
-      refreshFolder(selected.container, blobFolder(selected.name));
+      refreshFolder(selected.container, itemFolder(selected.name));
     }
   };
 
-  const onDeleted = (ref: StorageBlobRef) => {
-    const prefix = blobFolder(ref.name);
+  const onDeleted = (ref: StorageItemRef) => {
+    const prefix = itemFolder(ref.name);
     setViewing(null);
     setSelected({ kind: "folder", container: ref.container, prefix });
     refreshFolder(ref.container, prefix);
@@ -312,14 +319,12 @@ export const StorageAccountView = (props: StorageAccountViewProps) => {
       <section
         className="file-explorer__panel"
         data-testid="file-explorer-storage"
+        data-provider={providerId}
         data-state="not-configured"
       >
         <p className="file-explorer__muted">
-          No Azure storage account is configured in this environment (Xperience
-          settings <code>CMSAzureAccountName</code> and{" "}
-          <code>CMSAzureSharedKey</code>), so there is nothing to browse here.
-          This view is for SaaS and other hosts that store files in Azure Blob
-          storage.
+          No account for {props.displayName} is configured in this environment,
+          so there is nothing to browse here.
         </p>
       </section>
     );
@@ -328,8 +333,8 @@ export const StorageAccountView = (props: StorageAccountViewProps) => {
   const selectedFolder =
     selected?.kind === "folder"
       ? { container: selected.container, prefix: selected.prefix }
-      : selected?.kind === "blob"
-        ? { container: selected.container, prefix: blobFolder(selected.name) }
+      : selected?.kind === "item"
+        ? { container: selected.container, prefix: itemFolder(selected.name) }
         : null;
 
   return (
@@ -340,6 +345,7 @@ export const StorageAccountView = (props: StorageAccountViewProps) => {
           : "file-explorer__files"
       }
       data-testid="file-explorer-storage"
+      data-provider={providerId}
       data-state="configured"
       data-tree={treeCollapsed ? "collapsed" : "expanded"}
     >
@@ -373,6 +379,7 @@ export const StorageAccountView = (props: StorageAccountViewProps) => {
           </span>
         </header>
         <StorageTree
+          displayName={props.displayName}
           hidden={treeCollapsed}
           account={account}
           accountLoading={accountLoading}
@@ -421,6 +428,7 @@ export const StorageAccountView = (props: StorageAccountViewProps) => {
           />
         ) : (
           <AccountOverview
+            displayName={props.displayName}
             account={account}
             loading={accountLoading}
             OnSelect={select}
@@ -438,9 +446,12 @@ export const StorageAccountView = (props: StorageAccountViewProps) => {
       )}
       {viewing && (
         <ContentViewer
-          key={blobKey(viewing)}
+          key={itemKey(viewing)}
           target={{ rootId: viewing.container, path: viewing.name }}
-          request={{ command: storageCommandNames.readContent, data: viewing }}
+          request={{
+            command: storageCommandNames.readContent,
+            data: { ...viewing, providerId },
+          }}
           limits={props.contentLimits}
           OnClose={() => {
             setViewing(null);
@@ -449,6 +460,8 @@ export const StorageAccountView = (props: StorageAccountViewProps) => {
       )}
 
       <StorageDetailsPanel
+        providerId={providerId}
+        displayName={props.displayName}
         selected={selected}
         account={account}
         scans={scans}
@@ -457,11 +470,11 @@ export const StorageAccountView = (props: StorageAccountViewProps) => {
         permissions={props.permissions}
         viewing={
           viewing !== null &&
-          selected?.kind === "blob" &&
-          blobKey(viewing) === blobKey(selected)
+          selected?.kind === "item" &&
+          itemKey(viewing) === itemKey(selected)
         }
         OnView={setViewing}
-        OnBlobLoaded={(viewable) => {
+        OnItemLoaded={(viewable) => {
           setPendingView(false);
           if (viewable) {
             setViewing(viewable);
@@ -475,10 +488,12 @@ export const StorageAccountView = (props: StorageAccountViewProps) => {
 
 /** Account selected: containers and registered paths, full width. */
 const AccountOverview = ({
+  displayName,
   account,
   loading,
   OnSelect: onSelect,
 }: {
+  displayName: string;
   account: StorageAccountResult | null;
   loading: boolean;
   OnSelect: (selection: StorageSelection) => void;
@@ -486,7 +501,7 @@ const AccountOverview = ({
   <>
     <div className="file-explorer__scope">
       <span className="file-explorer__ellipsis">
-        Storage account <strong>{account?.accountName ?? ""}</strong>
+        {displayName} account <strong>{account?.accountName ?? ""}</strong>
       </span>
     </div>
     {loading && (
@@ -499,7 +514,7 @@ const AccountOverview = ({
     )}
     {!loading && account && !account.available && (
       <p className="file-explorer__muted">
-        No Azure storage account is configured in this environment.
+        No account for {displayName} is configured in this environment.
       </p>
     )}
     {account?.available && !account.error && (
@@ -511,7 +526,7 @@ const AccountOverview = ({
           {account.containersTruncated ? " Container list cut off." : ""}
         </p>
         <p className="file-explorer__muted">
-          Select a container or folder to scan it for blobs the Files tab
+          Select a container or folder to scan it for items the Files tab
           can&apos;t show.
         </p>
         {account.unresolvedPaths.length > 0 && (
@@ -519,8 +534,8 @@ const AccountOverview = ({
             className="file-explorer__warning"
             data-testid="file-explorer-storage-unresolved"
           >
-            Blob delete is off: these registered paths could not be resolved, so
-            a blob listed as unmapped may still be in use:{" "}
+            Item delete is off: these registered paths could not be resolved, so
+            a item listed as unmapped may still be in use:{" "}
             <code>{account.unresolvedPaths.join(", ")}</code>
           </p>
         )}
@@ -609,7 +624,7 @@ const AccountOverview = ({
                       {m.container}/{m.prefix}
                     </code>
                   ) : (
-                    "Not Azure Blob"
+                    "Not in this storage"
                   )}
                 </td>
               </tr>
@@ -621,7 +636,7 @@ const AccountOverview = ({
   </>
 );
 
-/** Container or folder selected: totals, subfolders and the unmapped blobs at this level. */
+/** Container or folder selected: totals, subfolders and the unmapped items at this level. */
 const ScanPanel = ({
   container,
   prefix,
@@ -655,12 +670,12 @@ const ScanPanel = ({
         title={folderLabel(container, prefix)}
       >
         <span className="file-explorer__ellipsis">
-          Unmapped blobs in <strong>{folderLabel(container, prefix)}</strong>
+          Unmapped items in <strong>{folderLabel(container, prefix)}</strong>
         </span>
       </div>
       <div className="file-explorer__search-options">
         <Checkbox
-          label="Only folders with unmapped blobs"
+          label="Only folders with unmapped items"
           checked={onlyUnmapped}
           onChange={(_, checked) => {
             onOnlyUnmapped(checked);
@@ -669,7 +684,7 @@ const ScanPanel = ({
         />
       </div>
       <p className="file-explorer__meta">
-        Mapped blobs are counted only: they are in the Files tab. Scans use the
+        Mapped items are counted only: they are in the Files tab. Scans use the
         search limits.
       </p>
 
@@ -696,25 +711,26 @@ const ScanPanel = ({
           className="file-explorer__results"
           data-testid="file-explorer-storage-summary"
           data-unmapped={scan.unmappedCount}
+          data-mapped={scan.mappedCount}
         >
           <p className="file-explorer__meta">
             <strong>{formatCount(scan.unmappedCount)}</strong> unmapped (
             {formatBytes(scan.unmappedBytes)}), {formatCount(scan.mappedCount)}{" "}
             mapped ({formatBytes(scan.mappedBytes)}),{" "}
-            {formatCount(scan.blobsScanned)} blobs scanned.
+            {formatCount(scan.itemsScanned)} items scanned.
           </p>
           <div className="file-explorer__scan-notes">
             <span>Took {formatMs(scan.elapsedMs)}.</span>
             {scan.hiddenSkipped > 0 && (
               <span>
-                {formatCount(scan.hiddenSkipped)} hidden blob(s) skipped.
+                {formatCount(scan.hiddenSkipped)} hidden item(s) skipped.
               </span>
             )}
-            {stop && <span>{stop} Totals cover the blobs scanned so far.</span>}
+            {stop && <span>{stop} Totals cover the items scanned so far.</span>}
           </div>
           {!scan.containerUsed && (
             <p className="file-explorer__warning">
-              No registered path uses this container: every blob in it is
+              No registered path uses this container: every item in it is
               unmapped.
             </p>
           )}
@@ -787,18 +803,18 @@ const ScanPanel = ({
           )}
           {scan.moreGroups > 0 && (
             <p className="file-explorer__meta">
-              {formatCount(scan.moreGroups)} blobs in further folders are not
+              {formatCount(scan.moreGroups)} items in further folders are not
               grouped (folder limit).
             </p>
           )}
 
           <h4 className="file-explorer__subtitle file-explorer__section-title">
-            Unmapped blobs at this level
+            Unmapped items at this level
           </h4>
-          {scan.blobs.length > 0 ? (
+          {scan.items.length > 0 ? (
             <table
               className="file-explorer__table"
-              data-testid="file-explorer-storage-blobs"
+              data-testid="file-explorer-storage-items"
             >
               <thead>
                 <tr>
@@ -808,10 +824,10 @@ const ScanPanel = ({
                 </tr>
               </thead>
               <tbody>
-                {scan.blobs.map((b) => (
+                {scan.items.map((b) => (
                   <tr
                     key={b.name}
-                    data-testid="file-explorer-storage-blob"
+                    data-testid="file-explorer-storage-item"
                     data-reason={b.reason}
                   >
                     <td className="file-explorer__name-cell">
@@ -820,7 +836,7 @@ const ScanPanel = ({
                         className="file-explorer__link-button"
                         title={reasonLabels[b.reason]}
                         onClick={() => {
-                          onSelect({ kind: "blob", container, name: b.name });
+                          onSelect({ kind: "item", container, name: b.name });
                         }}
                       >
                         {b.name.substring(prefix.length)}
@@ -838,9 +854,9 @@ const ScanPanel = ({
           ) : (
             <p className="file-explorer__muted">None.</p>
           )}
-          {scan.moreBlobs > 0 && (
+          {scan.moreItems > 0 && (
             <p className="file-explorer__meta">
-              {formatCount(scan.moreBlobs)} more unmapped blobs at this level
+              {formatCount(scan.moreItems)} more unmapped items at this level
               are not listed (page size limit).
             </p>
           )}

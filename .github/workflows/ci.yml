@@ -145,6 +145,18 @@ jobs:
         ports:
           - 1025:1025
           - 8025:8025
+      # Azure storage tab specs: appsettings.CI.json points CMSAzureBlobEndPoint at http://127.0.0.1:10000/devstoreaccount1.
+      # Same image and version as the Azurite resource in examples/AppHost (pinned, bump both together). Default command (every
+      # service on 0.0.0.0); only the blob port is published. No curl in the image: BusyBox nc probes the port.
+      azurite:
+        image: mcr.microsoft.com/azure-storage/azurite:3.38.0
+        ports:
+          - 10000:10000
+        options: >-
+          --health-cmd "nc -z 127.0.0.1 10000"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
 
     env:
       ASPNETCORE_ENVIRONMENT: CI

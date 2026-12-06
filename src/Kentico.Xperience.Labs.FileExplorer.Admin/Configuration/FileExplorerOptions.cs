@@ -6,7 +6,7 @@ namespace Kentico.Xperience.Labs.FileExplorer.Configuration;
 /// </summary>
 public class FileExplorerOptions
 {
-    public const string SECTION_NAME = "FileExplorer";
+    public const string SECTION_NAME = "KenticoLabsFileExplorer";
 
     /// <summary>
     /// Turns the application off in this environment. Pages and commands deny access when <c>false</c>.

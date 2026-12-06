@@ -79,7 +79,7 @@ public sealed class FileExplorerEventLogAuditHandler(IEventLogService eventLog, 
         $"{Location(view.RootId, view.Container, view.Path)} at {view.ViewedUtc:u} ({view.Kind}, {view.BytesReturned} bytes{(view.Truncated ? ", truncated" : "")}{(view.Sensitive ? ", sensitive" : "")})";
 
     /// <summary>
-    /// <c>content:/Views/x.cshtml</c>, or <c>storage-account:container/blob-name</c> for storage account blobs.
+    /// <c>content:/Views/x.cshtml</c>, or <c>storage-azure:container/item-name</c> for external storage items.
     /// </summary>
     private static string Location(string rootId, string? container, string path) =>
         container is null ? $"{rootId}:/{path}" : $"{rootId}:{container}/{path}";

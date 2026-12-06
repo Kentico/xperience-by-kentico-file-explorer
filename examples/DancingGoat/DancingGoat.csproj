@@ -19,8 +19,8 @@
     <DefineConstants>$(DefineConstants);SEPARATED_ADMIN</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="..\..\src\Kentico.Xperience.Labs.FileExplorer\Kentico.Xperience.Labs.FileExplorer.csproj" />
     <ProjectReference Include="..\..\src\Kentico.Xperience.Labs.FileExplorer.Admin\Kentico.Xperience.Labs.FileExplorer.Admin.csproj" />
+    <ProjectReference Include="..\..\src\Kentico.Xperience.Labs.FileExplorer.AzureStorage.Admin\Kentico.Xperience.Labs.FileExplorer.AzureStorage.Admin.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="kentico.xperience.admin" Condition="'$(SeparatedAdmin)' == 'false'" />

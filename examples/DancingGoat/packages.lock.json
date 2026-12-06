@@ -1001,19 +1001,19 @@
           "System.IO.Hashing": "8.0.0"
         }
       },
-      "kentico.xperience.labs.fileexplorer": {
+      "kentico.xperience.labs.fileexplorer.admin": {
         "type": "Project",
         "dependencies": {
-          "Kentico.Xperience.WebApp": "[31.11.0, )"
+          "Kentico.Xperience.Admin": "[31.11.0, )"
         }
       },
-      "kentico.xperience.labs.fileexplorer.admin": {
+      "kentico.xperience.labs.fileexplorer.azurestorage.admin": {
         "type": "Project",
         "dependencies": {
           "Azure.Storage.Blobs": "[12.30.1, )",
           "Kentico.Xperience.Admin": "[31.11.0, )",
           "Kentico.Xperience.AzureStorage": "[31.11.0, )",
-          "Kentico.Xperience.Labs.FileExplorer": "[1.0.0-prerelease-1, )"
+          "Kentico.Xperience.Labs.FileExplorer.Admin": "[1.0.0-prerelease-1, )"
         }
       },
       "Azure.Storage.Blobs": {

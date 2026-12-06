@@ -14,17 +14,17 @@ Features:
 - Searchable tree of the content root, web root and every registered storage path (local disk or Azure Blob through CMS.IO)
 - File and folder attributes, folder size, loaded assembly versions
 - Text (with syntax highlighting) and image viewer
-- Download through one-time tickets
+- Download through short-lived, user-bound links
 - Single-file delete, off by default
-- Storage account view: Azure Blob containers and blobs no registered path maps
-- Permissions per action (View, View sensitive contents, Delete files, Browse storage account), checked on the server
+- External storage view through add-ons: Azure Blob containers and blobs no registered path maps (Azure storage add-on)
+- Permissions per action (View, View sensitive contents, Delete files; Browse Azure storage with the add-on), checked on the server
 - Audit events for sensitive views, downloads and deletes, with an optional event log handler
 
 Limitations:
 
-- Download tickets live in memory on one instance: with several instances and no sticky sessions, a download can fail and must be retried.
+- With several instances, download links work across instances only when they share the ASP.NET Core Data Protection key ring.
 - On Windows, 8.3 short names (`PROGRA~1`) are rejected rather than expanded.
-- The storage account view needs a shared key account (`CMSAzureAccountName`, `CMSAzureSharedKey`); token credentials are not supported.
+- The Azure storage view needs a shared key account (`CMSAzureAccountName`, `CMSAzureSharedKey`); token credentials are not supported.
 - File Explorer uses an internal Xperience API for SaaS detection, which can change in a hotfix.
 
 ## Requirements
@@ -48,15 +48,26 @@ Add the package to your application using the .NET CLI
 dotnet add package Kentico.Xperience.Labs.FileExplorer.Admin
 ```
 
+Optional: for the Azure storage tab, add the Azure add-on at the same version as the base:
+
+```powershell
+dotnet add package Kentico.Xperience.Labs.FileExplorer.AzureStorage.Admin
+```
+
+| Package | Contents |
+| --- | --- |
+| `Kentico.Xperience.Labs.FileExplorer.Admin` | The admin app: files tree, viewer, download, delete, audit, and the external storage view (no storage of its own, no Azure dependencies) |
+| `Kentico.Xperience.Labs.FileExplorer.AzureStorage.Admin` | Azure Blob Storage provider: **Azure storage** tab and **Browse Azure storage** permission; use the same version as the base |
+
 ## Quick Start
 
-1. Install the package. It registers itself; no setup code is needed.
+1. Install the package (and the Azure add-on, if wanted). Each registers itself; no setup code is needed.
 2. Make sure the application maps controllers (`app.MapControllers()` or any `MapControllerRoute`), for downloads.
 3. Open **Development > File Explorer (Labs)** in the administration. Administrators have every permission; grant other roles the application's permissions.
 4. Optional: turn on delete and event log auditing in `appsettings.json`:
 
    ```json
-   "FileExplorer": {
+   "KenticoLabsFileExplorer": {
      "Delete": { "Enabled": true },
      "Audit": { "WriteToEventLog": true }
    }

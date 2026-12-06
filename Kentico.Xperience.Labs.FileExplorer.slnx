@@ -5,7 +5,7 @@
   </Folder>
   <Folder Name="/src/">
     <Project Path="src/Kentico.Xperience.Labs.FileExplorer.Admin/Kentico.Xperience.Labs.FileExplorer.Admin.csproj" />
-    <Project Path="src/Kentico.Xperience.Labs.FileExplorer/Kentico.Xperience.Labs.FileExplorer.csproj" />
+    <Project Path="src/Kentico.Xperience.Labs.FileExplorer.AzureStorage.Admin/Kentico.Xperience.Labs.FileExplorer.AzureStorage.Admin.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Kentico.Xperience.Labs.FileExplorer.Tests/Kentico.Xperience.Labs.FileExplorer.Tests.csproj" />

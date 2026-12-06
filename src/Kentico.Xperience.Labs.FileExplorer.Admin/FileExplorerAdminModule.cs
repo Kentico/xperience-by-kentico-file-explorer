@@ -8,8 +8,8 @@ using Kentico.Xperience.Labs.FileExplorer.Audit;
 using Kentico.Xperience.Labs.FileExplorer.Configuration;
 using Kentico.Xperience.Labs.FileExplorer.Diagnostics;
 using Kentico.Xperience.Labs.FileExplorer.Download;
+using Kentico.Xperience.Labs.FileExplorer.ExternalStorage;
 using Kentico.Xperience.Labs.FileExplorer.FileSystem;
-using Kentico.Xperience.Labs.FileExplorer.StorageAccount;
 
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -55,13 +55,13 @@ internal sealed class FileExplorerAdminModule : AdminModule
         services.TryAddTransient<IFileExplorerService, FileExplorerService>();
         services.TryAddSingleton<IAssemblyVersionProvider, AssemblyVersionProvider>();
 
-        // Storage account view (Azure Blob through the SDK). No account configured = the view says so; nothing throws.
-        services.TryAddSingleton<IStorageAccountClientFactory, AzureStorageAccountClientFactory>();
-        services.TryAddTransient<IStorageAccountMappingProvider, StorageAccountMappingProvider>();
-        services.TryAddTransient<IStorageAccountService, StorageAccountService>();
+        // External storage views: one tab per registered IExternalStorageProvider (none registered = no tab).
+        services.TryAddTransient<IExternalStorageService, ExternalStorageService>();
 
-        // Download: one-time tickets issued by the page command, redeemed by FileExplorerDownloadController.
+        // Download: data-protected tickets issued by the page command, redeemed by FileExplorerDownloadController on any
+        // instance that shares the key ring. AddDataProtection only adds what the host has not (it does not change the host's key ring).
         services.TryAddSingleton(TimeProvider.System);
+        _ = services.AddDataProtection();
         services.TryAddSingleton<FileDownloadTickets>();
         _ = services.AddHttpContextAccessor();
 
