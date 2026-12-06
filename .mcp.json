@@ -12,8 +12,8 @@
         "@kentico/management-api-mcp@31.11.0"
       ],
       "env": {
-        "MANAGEMENT_API_URL": "http://localhost:54851/kentico-api/management",
-        "MANAGEMENT_API_SECRET": "mcp_secret_7BEBD4BA-F891-408B-8A36-E892857D5EA1"
+        "MANAGEMENT_API_URL": "http://localhost:42876/kentico-api/management",
+        "MANAGEMENT_API_SECRET": "mcp_secret_47FC6D20-A270-4C88-B121-7F6B3A08B753"
       }
     },
     "aspire": {

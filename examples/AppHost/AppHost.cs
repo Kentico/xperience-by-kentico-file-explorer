@@ -28,6 +28,18 @@ var dancingGoat = builder.AddDotnetProject("dancinggoat", Path.Combine(repositor
         }
     });
 
+// Azurite (Azure Storage emulator, blob service only) for the File Explorer Azure storage tab and its e2e specs. Fixed host port
+// 10000: DancingGoat's Development settings point CMSAzureBlobEndPoint at http://127.0.0.1:10000/devstoreaccount1 (same as CI).
+// No volume: every run starts empty; the e2e specs seed their own blobs. Needs Docker.
+// Pinned like the CI service image; bump both together.
+var azurite = builder.AddContainer("azurite", "mcr.microsoft.com/azure-storage/azurite", "3.38.0")
+    // Azurite 3.38 accepts the API version of Azure.Storage.Blobs 12.30 as is. If a newer SDK is refused, add
+    // "--skipApiVersionCheck" here and in the CI service (.github/workflows/ci.yml).
+    .WithArgs("azurite-blob", "--blobHost", "0.0.0.0", "--blobPort", "10000")
+    .WithEndpoint(port: 10000, targetPort: 10000, scheme: "http", name: "blob", isProxied: false);
+
+dancingGoat.WaitFor(azurite);
+
 if (builder.Configuration.GetValue("Mail:UseExistingServer", true))
 {
     // Not started or stopped by Aspire: docker run -d --name mailpit -p 1025:1025 -p 8025:8025 axllent/mailpit
@@ -46,7 +58,7 @@ else
 
 if (!builder.Configuration.GetValue("Sql:UseExistingServer", true))
 {
-    const string databaseName = "xperience-by-kentico-repotemplate";
+    const string databaseName = "xperience-by-kentico-file-explorer";
 
     var sql = builder.AddSqlServer("sql")
         .WithDataVolume()
@@ -90,7 +102,6 @@ if (!builder.Configuration.GetValue("Sql:UseExistingServer", true))
         .WaitForCompletion(databaseInit);
 }
 
-// template:admin:start
 // Admin client webpack dev server (DancingGoat's Development settings use Proxy mode). Its port and
 // scheme are the Proxy entry's in DancingGoat's appsettings.Development.json: "Port" (webpack.config.js
 // devServer.port matches) and "UseSSL" (true: HTTPS with the ASP.NET Core dev certificate, through
@@ -102,7 +113,7 @@ var adminClientSettings = new ConfigurationBuilder()
 var adminClientPort = adminClientSettings.GetValue<int>("Port");
 var adminClientHttps = adminClientSettings.GetValue<bool>("UseSSL");
 
-var adminClient = builder.AddJavaScriptApp("admin-client", Path.Combine(repositoryRoot, "src", "Kentico.Xperience.RepoTemplate.Admin", "Client"), "start")
+var adminClient = builder.AddJavaScriptApp("admin-client", Path.Combine(repositoryRoot, "src", "Kentico.Xperience.Labs.FileExplorer.Admin", "Client"), "start")
     .WithNpm(install: true)
     .WithEnvironment("ADMIN_CLIENT_HTTPS", adminClientHttps ? "true" : "false");
 
@@ -115,5 +126,4 @@ adminClient = adminClientHttps
 // Admin pages that load the client bundle fail until the dev server serves it
 dancingGoat.WaitFor(adminClient);
 
-// template:admin:end
 builder.Build().Run();

@@ -2,7 +2,7 @@
   <PropertyGroup>
     <TargetFramework Condition="'$(TargetFramework)' == ''">net10.0</TargetFramework>
     <RootNamespace>DancingGoat</RootNamespace>
-    <UserSecretsId>33b383e1-1fe8-4bed-8be9-f048045696fa</UserSecretsId>
+    <UserSecretsId>6de074a6-eb33-483b-a0c3-ae221b78533d</UserSecretsId>
     <SeparatedAdmin Condition="'$(SeparatedAdmin)' == ''">false</SeparatedAdmin>
     <NoWarn>$(NoWarn);KXE0004;KXE0006</NoWarn>
   </PropertyGroup>
@@ -19,8 +19,8 @@
     <DefineConstants>$(DefineConstants);SEPARATED_ADMIN</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="..\..\src\Kentico.Xperience.RepoTemplate\Kentico.Xperience.RepoTemplate.csproj" />
-    <ProjectReference Include="..\..\src\Kentico.Xperience.RepoTemplate.Admin\Kentico.Xperience.RepoTemplate.Admin.csproj" />
+    <ProjectReference Include="..\..\src\Kentico.Xperience.Labs.FileExplorer.Admin\Kentico.Xperience.Labs.FileExplorer.Admin.csproj" />
+    <ProjectReference Include="..\..\src\Kentico.Xperience.Labs.FileExplorer.AzureStorage.Admin\Kentico.Xperience.Labs.FileExplorer.AzureStorage.Admin.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="kentico.xperience.admin" Condition="'$(SeparatedAdmin)' == 'false'" />

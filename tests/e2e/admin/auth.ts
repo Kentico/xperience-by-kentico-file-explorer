@@ -31,10 +31,18 @@ export const adminShellSelectors = [
   'a[aria-label="Settings"]',
 ];
 
-export async function signInToAdmin(page: Page): Promise<void> {
+// Signs in as the repository's administrator, or as credentials (for example, a user with a limited role;
+// start from an empty storage state).
+export async function signInToAdmin(
+  page: Page,
+  credentials?: { userName: string; password: string },
+): Promise<void> {
   await page.goto(adminBaseUrl);
 
-  if (await isVisibleWithin(page, adminShellSelectors, 2_000)) {
+  if (
+    !credentials &&
+    (await isVisibleWithin(page, adminShellSelectors, 2_000))
+  ) {
     return;
   }
 
@@ -49,8 +57,8 @@ export async function signInToAdmin(page: Page): Promise<void> {
     30_000,
   );
 
-  await usernameInput.fill(adminUsername);
-  await passwordInput.fill(adminPassword);
+  await usernameInput.fill(credentials?.userName ?? adminUsername);
+  await passwordInput.fill(credentials?.password ?? adminPassword);
   await (await waitForAnyVisible(page, submitSelectors, 5_000)).click();
 
   await expect
@@ -59,9 +67,14 @@ export async function signInToAdmin(page: Page): Promise<void> {
         if (await isVisibleWithin(page, adminShellSelectors, 1_000)) {
           return "ready";
         }
-        return new URL(page.url()).pathname.toLowerCase().includes("sign")
-          ? "sign-in"
-          : "loading";
+        const onSignIn = new URL(page.url()).pathname
+          .toLowerCase()
+          .includes("sign");
+        // A limited role may not see the built-in applications: leaving the sign-in page is enough.
+        if (credentials && !onSignIn) {
+          return "ready";
+        }
+        return onSignIn ? "sign-in" : "loading";
       },
       { timeout: 60_000, message: "Admin shell did not render after sign-in." },
     )

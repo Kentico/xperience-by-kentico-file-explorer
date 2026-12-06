@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="NSubstitute" />
+    <PackageReference Include="NUnit" />
+    <PackageReference Include="NUnit.Analyzers" />
+    <PackageReference Include="NUnit3TestAdapter" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="NUnit.Framework" />
+    <Using Include="NSubstitute" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Kentico.Xperience.Labs.FileExplorer.Admin\Kentico.Xperience.Labs.FileExplorer.Admin.csproj" />
+    <ProjectReference Include="..\..\src\Kentico.Xperience.Labs.FileExplorer.AzureStorage.Admin\Kentico.Xperience.Labs.FileExplorer.AzureStorage.Admin.csproj" />
+  </ItemGroup>
+
+</Project>

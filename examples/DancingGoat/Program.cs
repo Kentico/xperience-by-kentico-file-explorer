@@ -17,7 +17,6 @@ using Kentico.Membership;
 using Kentico.OnlineMarketing.Web.Mvc;
 using Kentico.PageBuilder.Web.Mvc;
 using Kentico.Web.Mvc;
-using Kentico.Xperience.RepoTemplate;
 using Kentico.Xperience.Mjml;
 
 using Microsoft.AspNetCore.Builder;
@@ -69,7 +68,6 @@ builder.Services.AddLocalization()
     });
 
 builder.Services.AddDancingGoatServices();
-builder.Services.AddRepoTemplate();
 builder.Services.AddSingleton<IEmailActivityTrackingEvaluator, EmailActivityTrackingEvaluator>();
 
 ConfigureEmailBuilder(builder.Services);
@@ -82,6 +80,7 @@ if (builder.Environment.IsDevelopment())
 
 builder.AddDancingGoatLocalEnvironment();
 builder.AddDancingGoatManagementApi();
+builder.AddDancingGoatFileExplorerE2E();
 
 var app = builder.Build();
 
@@ -104,6 +103,8 @@ app.UseAuthorization();
 app.UseStatusCodePagesWithReExecute("/error/{0}");
 
 app.Kentico().MapRoutes();
+
+app.MapDancingGoatFileExplorerE2E();
 
 app.MapControllerRoute(
    name: "error",
