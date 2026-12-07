@@ -144,6 +144,25 @@ if ($missingRules.Count -gt 0 -or $missingChecks.Count -gt 0) {
     }
 }
 
+# Bypass must be pull-request-only: an "always" bypass lets admins push or force push to the branch
+$rulesetIds = @($rules | Where-Object ruleset_source_type -eq 'Repository' | ForEach-Object ruleset_id | Sort-Object -Unique)
+$unreadable = [System.Collections.Generic.List[object]]::new()
+$alwaysBypass = @(foreach ($id in $rulesetIds) {
+    $ruleset = Invoke-GitHubApi "$api/rulesets/$id"
+    # A failed lookup is unverified, not a pass
+    if ($null -eq $ruleset) { $unreadable.Add($id); continue }
+    if ($ruleset.bypass_actors | Where-Object bypass_mode -ne 'pull_request') { $ruleset.name }
+})
+if ($rulesetIds.Count -eq 0) {
+    Add-Result "Ruleset bypass is pull request only ($branch)" 'Fail' 'No repository rulesets'
+} elseif ($unreadable.Count -gt 0) {
+    Add-Result "Ruleset bypass is pull request only ($branch)" 'Fail' "Could not read ruleset(s): $($unreadable -join ', ')"
+} elseif ($alwaysBypass.Count -gt 0) {
+    Add-Result "Ruleset bypass is pull request only ($branch)" 'Fail' "Bypass not limited to pull requests: $($alwaysBypass -join ', ')"
+} else {
+    Add-Result "Ruleset bypass is pull request only ($branch)" 'Pass' "$($rulesetIds.Count) ruleset(s)"
+}
+
 # The SBOM endpoint answers only while the dependency graph is on and has found manifests
 $sbom = Invoke-GitHubApi "$api/dependency-graph/sbom"
 $manifests = gh api graphql -H 'Accept: application/vnd.github.hawkgirl-preview+json' `
