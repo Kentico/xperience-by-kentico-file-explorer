@@ -99,6 +99,9 @@ App_Data/*.ldf
 **/App_Data/AzureCache/
 **/App_Data/AzureTemp/
 
+# Xperience temp files (e2e tests write fixtures here)
+**/App_Data/CMSTemp/
+
 # =========================
 # Windows detritus
 # =========================

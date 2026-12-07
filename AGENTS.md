@@ -29,6 +29,7 @@ Skills in `.claude/skills/`:
 - npm installs only versions at least 3 days old (`min-release-age` in each `.npmrc`; keep it). An npm `notarget` error usually means a locked version is newer: see "Minimum package age" in `docs/Contributing-Setup.md`.
 - README screenshots come from `npm run screenshots`, never by hand. When a change alters UI they show or adds UI worth showing, update the capture, run it, and look at the images. See "README screenshots" in `tests/e2e/README.md`.
 - `global.json` pins the exact .NET SDK (`rollForward: disable`): the lock files record SDK-implicit packages, so a different SDK fails `dotnet restore --locked-mode`. To change the SDK, edit `global.json`, run `dotnet restore --force-evaluate`, and commit both.
+- Library settings in `appsettings.json` go under one root key per library, named by family: see "Configuration" in `docs/Contributing-Setup.md`.
 - Releases: `VersionPrefix` / `VersionSuffix` in `Directory.Build.props`, then the publish pipeline; see "Releasing" in `docs/Contributing-Setup.md`.
 - `examples/` is excluded from formatting by `examples/.editorconfig` (`generated_code = true`)
 - The Dancing Goat connection string and management API secret can be committed to source control because they are for local development only.
