@@ -102,9 +102,12 @@ export const FilesView = (props: FilesViewProps) => {
     };
   }, [selected, rootLabel]);
 
-  /** Loads one page of a folder. Without a cursor the level is replaced (first load / refresh). */
+  /** Loads one page of a folder. Without a cursor the level is replaced (first load / refresh). Returns the page (undefined on failure). */
   const loadLevel = useCallback(
-    async (ref: NodeRef, cursor: string | null = null): Promise<void> => {
+    async (
+      ref: NodeRef,
+      cursor: string | null = null,
+    ): Promise<ListChildrenResult | undefined> => {
       const key = nodeKey(ref);
       setLevels((prev) => ({
         ...prev,
@@ -160,17 +163,25 @@ export const FilesView = (props: FilesViewProps) => {
               },
         };
       });
+      return response;
     },
     [run],
   );
 
+  /** Expands a folder, loading its first page if not cached. Returns the loaded items and cursor (cached or new). */
   const expand = useCallback(
-    async (ref: NodeRef) => {
+    async (
+      ref: NodeRef,
+    ): Promise<
+      Pick<ListChildrenResult, "items" | "nextCursor"> | undefined
+    > => {
       const key = nodeKey(ref);
       setExpanded((prev) => new Set(prev).add(key));
-      if (!levelsRef.current[key]) {
-        await loadLevel(ref);
+      const cached = levelsRef.current[key];
+      if (cached) {
+        return cached;
       }
+      return loadLevel(ref);
     },
     [loadLevel],
   );
@@ -215,25 +226,37 @@ export const FilesView = (props: FilesViewProps) => {
     [expand],
   );
 
-  /** Expands every ancestor (loading levels as needed) and selects the node. */
+  /** Expands a folder and loads more pages until childPath is listed (or the folder ends). */
+  const expandTo = useCallback(
+    async (folder: NodeRef, childPath: string) => {
+      let page = await expand(folder);
+      let listed = page?.items.some((i) => i.path === childPath) ?? false;
+      while (page?.nextCursor && !listed) {
+        page = await loadLevel(folder, page.nextCursor);
+        listed = page?.items.some((i) => i.path === childPath) ?? false;
+      }
+    },
+    [expand, loadLevel],
+  );
+
+  /** Expands every ancestor (loading levels and pages as needed) and selects the node. */
   const reveal = useCallback(
     async (ref: NodeRef, isDirectory: boolean) => {
-      const segments =
-        ref.path === ""
-          ? []
-          : parentPath(ref.path)
-              .split("/")
-              .filter((s) => s);
-      await expand({ rootId: ref.rootId, path: "" });
-      let current = "";
-      for (const segment of segments) {
-        current = current ? `${current}/${segment}` : segment;
-        await expand({ rootId: ref.rootId, path: current });
+      if (ref.path === "") {
+        await expand(ref);
+      } else {
+        const segments = ref.path.split("/").filter((s) => s);
+        let current = "";
+        for (const segment of segments) {
+          const child = current ? `${current}/${segment}` : segment;
+          await expandTo({ rootId: ref.rootId, path: current }, child);
+          current = child;
+        }
       }
       select(ref, isDirectory);
       setRevealToken((t) => t + 1);
     },
-    [expand, select],
+    [expand, expandTo, select],
   );
 
   /** Opens a root (mount links, skipped-mount links) and scrolls it into view. */
