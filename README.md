@@ -24,6 +24,10 @@ Azure storage tab (Azure storage add-on): containers and blobs, with blobs no re
 
 ![File Explorer Azure storage tab](./images/screenshots/admin-file-explorer-azure-storage.png)
 
+Assemblies tab: Xperience and .NET versions, and the versions of loaded assemblies matching a name filter.
+
+![File Explorer Assemblies tab](./images/screenshots/admin-file-explorer-assemblies.png)
+
 Limitations:
 
 - With several instances, download links work across instances only when they share the ASP.NET Core Data Protection key ring.

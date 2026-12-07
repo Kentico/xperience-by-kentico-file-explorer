@@ -21,6 +21,22 @@ test("file explorer", async ({ page }) => {
   await capture(page, "admin-file-explorer");
 });
 
+// Assemblies tab with its default filter (Kentico.*).
+test("assemblies", async ({ page }) => {
+  const explorer = new FileExplorerPage(page);
+  await explorer.open();
+
+  await page.getByTestId("file-explorer-tab-assemblies").click();
+  await expect(
+    page.getByTestId("file-explorer-assembly-row").first(),
+  ).toBeVisible({ timeout: 15_000 });
+  await expect(
+    page.getByTestId("file-explorer-xperience-version"),
+  ).toBeVisible();
+
+  await capture(page, "admin-file-explorer-assemblies");
+});
+
 // Azure storage tab (add-on) against Azurite, with the E2E sample items under a fixed run folder.
 test("azure storage", async ({ page }) => {
   const run = "e2e-sample";
