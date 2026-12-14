@@ -1,7 +1,7 @@
 {
   "template": "Kentico/repo-template-xperience",
-  "version": "v1.2.3",
-  "commit": "87f2d840c8e6057869332d52c6280dbae8c6df4e",
+  "version": "v2.1.1",
+  "commit": "1828d332412d157809f3ada2aa335b3ffd59c754",
   "setup": {
     "family": "Labs",
     "name": "FileExplorer",
