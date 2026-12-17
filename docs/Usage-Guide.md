@@ -349,19 +349,37 @@ admin app browses the files of the instance that serves each request: that is
 how Xperience works, and a library cannot pick the instance.
 
 - Same on every instance: blob-mapped paths, shared storage (a file system
-  provider with a `CustomRootPath`, such as a network share), the external
-  storage view, and the deployed assemblies.
+  provider with a `CustomRootPath`, such as a network share, or created with
+  `StorageProvider.CreateFileSystemStorageProvider(isSharedStorage: true)`), the
+  external storage view, and the deployed assemblies.
 - Can differ per instance ("instance-local" roots): the content root, the web
   root, and mapped paths served by the local file system provider without a
-  `CustomRootPath`. Mostly `App_Data/AzureTemp`, plus anything written locally
-  after scale-out; `App_Data/AzureCache` converges.
+  `CustomRootPath` or the shared flag. Mostly `App_Data/AzureTemp`, plus
+  anything written locally after scale-out; `App_Data/AzureCache` converges.
+- Application on a share (the app setting `CMSSharedFileSystem: true`): the
+  content and web roots, and unmapped local paths, count as shared.
+- Azure App Service (SaaS and private cloud): every instance sees the same
+  `%HOME%` share (`D:\home`, `/home` on Linux), so the content root, web root
+  and local paths below it count as shared; `App_Data/AzureTemp` and
+  `App_Data/AzureCache` included. Per-instance storage
+  (`%SystemDrive%\local`, Linux container disk outside `/home`) does not.
+  Detected from `WEBSITE_SITE_NAME` and `HOME`, on Windows and Linux. Counts
+  unless `WEBSITES_ENABLE_APP_SERVICE_STORAGE` is `false` (a custom container
+  without the share; Xperience needs a shared writable file system there).
+
+Shared or not comes from CMS.IO `IsSharedStorage` and `CustomRootPath`, not
+`IsExternalStorage`: that one is false for every file system provider, UNC
+shares included. A UNC mapping without a `CustomRootPath` needs
+`isSharedStorage: true` to count as shared.
 
 What the page shows (from the Xperience web farm, polled every 10 s while the
 browser tab is visible):
 
 - One active web farm server: nothing extra.
-- More than one: a banner "You are viewing local files on web farm server X
-  (1 of N)" and the server list. Labels only; roots are never hidden by count.
+- More than one, with an instance-local root: a banner "You are viewing local
+  files on web farm server X (1 of N)" and the server list. Labels only; roots
+  are never hidden by count. On App Service no root is usually instance-local,
+  so the banner does not show.
 - When a request lands on another server, the page reloads the instance-local
   folders it had loaded and says it switched.
 - Delete under an instance-local root says it deletes the file on this
@@ -372,17 +390,19 @@ transitioning. A scaled-in server counts for a few minutes (Xperience marks a
 server not responding after 3 minutes without a ping). Server names come from
 `CMSWebFarmServerName` (or the machine / App Service instance).
 
-Recommended: session affinity for `/admin` (sticky sessions; Azure App Service
-ARR affinity), so an admin stays on one instance. Without affinity, hide the
-instance-local roots in that environment:
+On App Service (SaaS included) nothing needs configuring: sticky sessions do
+not matter, because every instance shows the same files.
+
+Elsewhere (on-premises farms, containers without shared volumes): recommended
+is session affinity for `/admin` (sticky sessions), so an admin stays on one
+instance. Without affinity, hide the instance-local roots in that environment:
 
 ```json
-// appsettings.Production.json (SaaS PROD)
+// appsettings.Production.json
 "KenticoLabsFileExplorer": { "InstanceLocalFiles": false }
 ```
 
-or in code, gated with the environment helpers (SaaS: `IsQa()` / `IsUat()` in
-`Kentico.Xperience.Cloud`, `IsProduction()` for PROD):
+or in code, gated with the environment helpers:
 
 ```csharp
 using Kentico.Xperience.Labs.FileExplorer.Configuration;
@@ -395,8 +415,8 @@ if (builder.Environment.IsProduction())
 
 With `InstanceLocalFiles: false` the tree shows only shared roots, every
 command refuses the hidden root ids, and the page says local files are hidden
-by configuration. Typical setup: off in an autoscaled production environment,
-on in single-instance QA/UAT/STG where features get tested. Downloads work on
+by configuration. Typical setup: off in a scaled-out production environment
+without affinity, on in single-instance test environments. Downloads work on
 any instance that shares the Data Protection key ring (see
 [Download](#download)).
 

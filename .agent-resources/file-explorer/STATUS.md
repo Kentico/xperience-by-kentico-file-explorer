@@ -18,6 +18,8 @@ Open checks:
 - Base-only install (no add-on) not checked at runtime: no storage tab, no storage permission (unit-tested only).
 - `InstanceLocalFiles: false` notice has no e2e (needs config); unit-tested.
 - Web farm banner checked only with stubbed `GetInstances` (multi-instance not supported locally); real multi-instance/SaaS not checked. SaaS server name format unknown.
+- Shared detection now also uses CMS.IO `IsSharedStorage` (mapped providers, and `CMSSharedFileSystem` for content/web roots); `IsExternalStorage` is false for all file system providers, UNC included. Unit-tested only; no real UNC/shared setup checked.
+- App Service: local roots under the `%HOME%` share count as shared (`AppServiceSharedStorage`: `WEBSITE_SITE_NAME` + `HOME`; shared unless `WEBSITES_ENABLE_APP_SERVICE_STORAGE=false`, Windows and Linux; `D:\` also matched on `%SystemDrive%`). Unit-tested only; env values and the content root path format on a real App Service / SaaS instance not checked.
 - Screenshot `images/screenshots/admin-file-explorer.png` shows the local full path of the content root. README also shows `admin-file-explorer-azure-storage.png` (Azurite sample items, captured by `npm run screenshots`).
 
 Pending decisions: none open. See `PLAN.md`.
