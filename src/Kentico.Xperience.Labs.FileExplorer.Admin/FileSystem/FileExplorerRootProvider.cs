@@ -50,19 +50,22 @@ public readonly record struct StorageLocation(StorageProviderKind Provider, bool
     /// <summary>
     /// Not marked shared. Kept for callers built against the two-value version.
     /// </summary>
-    public StorageLocation(StorageProviderKind provider, bool hasCustomRootPath)
-        : this(provider, hasCustomRootPath, false)
+    /// <remarks>Parameter names match the original positional record so named-argument calls keep compiling.</remarks>
+#pragma warning disable IDE1006 // Naming: kept PascalCase for source compatibility with the original positional parameters.
+    public StorageLocation(StorageProviderKind Provider, bool HasCustomRootPath)
+        : this(Provider, HasCustomRootPath, false)
     {
     }
 
     /// <summary>
     /// Two-value deconstruction, kept for callers built against the two-value version.
     /// </summary>
-    public void Deconstruct(out StorageProviderKind provider, out bool hasCustomRootPath)
+    public void Deconstruct(out StorageProviderKind Provider, out bool HasCustomRootPath)
     {
-        provider = Provider;
-        hasCustomRootPath = HasCustomRootPath;
+        Provider = this.Provider;
+        HasCustomRootPath = this.HasCustomRootPath;
     }
+#pragma warning restore IDE1006
 
     /// <summary>
     /// Files exist only on this instance: local file system provider reading below the application, not marked shared.

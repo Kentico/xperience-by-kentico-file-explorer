@@ -49,8 +49,8 @@ public class AppServiceSharedStorageTests
     [Test]
     public void Storage_Location_Keeps_Two_Value_Api()
     {
-        var location = new StorageLocation(StorageProviderKind.Local, true);
-        var (provider, hasCustomRootPath) = location;
+        var location = new StorageLocation(Provider: StorageProviderKind.Local, HasCustomRootPath: true);
+        location.Deconstruct(Provider: out var provider, HasCustomRootPath: out bool hasCustomRootPath);
 
         Assert.Multiple(() =>
         {
