@@ -366,6 +366,8 @@ how Xperience works, and a library cannot pick the instance.
   Detected from `WEBSITE_SITE_NAME` and `HOME`, on Windows and Linux. Counts
   unless `WEBSITES_ENABLE_APP_SERVICE_STORAGE` is `false` (a custom container
   without the share; Xperience needs a shared writable file system there).
+  Windows Local Cache (`WEBSITE_LOCAL_CACHE_OPTION=Always`) gives each instance
+  its own copy of the site, so nothing counts as shared then.
 
 Shared or not comes from CMS.IO `IsSharedStorage` and `CustomRootPath`, not
 `IsExternalStorage`: that one is false for every file system provider, UNC

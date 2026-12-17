@@ -45,8 +45,25 @@ public sealed record StoragePathMapping(
 /// app setting for the default provider). <c>IsExternalStorage</c> is not used: it is false for every file system provider, UNC
 /// shares included.
 /// </summary>
-public readonly record struct StorageLocation(StorageProviderKind Provider, bool HasCustomRootPath, bool IsSharedStorage = false)
+public readonly record struct StorageLocation(StorageProviderKind Provider, bool HasCustomRootPath, bool IsSharedStorage)
 {
+    /// <summary>
+    /// Not marked shared. Kept for callers built against the two-value version.
+    /// </summary>
+    public StorageLocation(StorageProviderKind provider, bool hasCustomRootPath)
+        : this(provider, hasCustomRootPath, false)
+    {
+    }
+
+    /// <summary>
+    /// Two-value deconstruction, kept for callers built against the two-value version.
+    /// </summary>
+    public void Deconstruct(out StorageProviderKind provider, out bool hasCustomRootPath)
+    {
+        provider = Provider;
+        hasCustomRootPath = HasCustomRootPath;
+    }
+
     /// <summary>
     /// Files exist only on this instance: local file system provider reading below the application, not marked shared.
     /// </summary>

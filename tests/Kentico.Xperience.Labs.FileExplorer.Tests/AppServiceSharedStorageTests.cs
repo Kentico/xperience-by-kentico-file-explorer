@@ -22,8 +22,42 @@ public class AppServiceSharedStorageTests
     {
         Assume.That(OperatingSystem.IsWindows(), "Windows paths");
 
-        Assert.That(Roots(true, ("WEBSITE_SITE_NAME", "app"), ("HOME", @"C:\home"), ("SystemDrive", "C:")),
-            Is.EqualTo(new[] { @"C:\home" }));
+        var roots = Roots(true, ("WEBSITE_SITE_NAME", "app"), ("HOME", @"C:\home"), ("SystemDrive", "C:"));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(roots, Is.EqualTo(new[] { @"C:\home", @"D:\home" }));
+            Assert.That(AppServiceSharedStorage.Contains(roots, @"D:\home\site\wwwroot"), Is.True);
+            Assert.That(AppServiceSharedStorage.Contains(roots, @"C:\local\Temp"), Is.False);
+        });
+    }
+
+    [Test]
+    public void Windows_Local_Cache_Is_Empty() =>
+        Assert.That(Roots(true, ("WEBSITE_SITE_NAME", "app"), ("HOME", @"C:\home"), ("WEBSITE_LOCAL_CACHE_OPTION", "Always")),
+            Is.Empty);
+
+    [Test]
+    public void Windows_Home_On_Other_Drive_Has_No_Alias()
+    {
+        Assume.That(OperatingSystem.IsWindows(), "Windows paths");
+
+        Assert.That(Roots(true, ("WEBSITE_SITE_NAME", "app"), ("HOME", @"E:\home"), ("SystemDrive", "C:")),
+            Is.EqualTo(new[] { @"E:\home" }));
+    }
+
+    [Test]
+    public void Storage_Location_Keeps_Two_Value_Api()
+    {
+        var location = new StorageLocation(StorageProviderKind.Local, true);
+        var (provider, hasCustomRootPath) = location;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(location.IsSharedStorage, Is.False);
+            Assert.That(provider, Is.EqualTo(StorageProviderKind.Local));
+            Assert.That(hasCustomRootPath, Is.True);
+        });
     }
 
     [Test]

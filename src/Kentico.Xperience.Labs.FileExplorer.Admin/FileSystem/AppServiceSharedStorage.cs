@@ -9,8 +9,9 @@ namespace Kentico.Xperience.Labs.FileExplorer.FileSystem;
 /// App Service is detected by <c>WEBSITE_SITE_NAME</c> and <c>HOME</c>. Code and zip deployments always have the share; only a
 /// custom container can run without it, so the share counts unless <c>WEBSITES_ENABLE_APP_SERVICE_STORAGE</c> is <c>false</c>.
 /// A Linux custom container without that setting also has no share, but Xperience needs a writable file system shared by its
-/// instances, so that setup is not supported. App Service remaps <c>D:\</c> to <c>C:\</c>, so on Windows the same path on the
-/// system drive counts too.
+/// instances, so that setup is not supported. App Service remaps <c>D:\</c> to the system drive, so on Windows the same path on
+/// <c>D:</c> and on the system drive both count. Windows Local Cache (<c>WEBSITE_LOCAL_CACHE_OPTION=Always</c>) gives each
+/// instance its own copy of the site, so nothing counts as shared then.
 /// </remarks>
 internal static class AppServiceSharedStorage
 {
@@ -38,6 +39,13 @@ internal static class AppServiceSharedStorage
             return [];
         }
 
+        // Local Cache: the site content is a per-instance copy, not the share.
+        if (isWindows && string.Equals(getEnvironmentVariable("WEBSITE_LOCAL_CACHE_OPTION")?.Trim(), "Always",
+            StringComparison.OrdinalIgnoreCase))
+        {
+            return [];
+        }
+
         string? home = getEnvironmentVariable("HOME")?.Trim();
         if (string.IsNullOrEmpty(home) || !Path.IsPathFullyQualified(home))
         {
@@ -45,17 +53,34 @@ internal static class AppServiceSharedStorage
         }
 
         var roots = new List<string> { PathGuard.NormalizeRoot(home) };
-        string? systemDrive = getEnvironmentVariable("SystemDrive")?.Trim();
-        string? homeRoot = Path.GetPathRoot(home);
-        if (isWindows && !string.IsNullOrEmpty(systemDrive) && !string.IsNullOrEmpty(homeRoot)
-            && !string.Equals(homeRoot.TrimEnd('\\', '/'), systemDrive.TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase))
+        if (!isWindows)
         {
-            roots.Add(PathGuard.NormalizeRoot(Path.Combine(systemDrive.TrimEnd('\\', '/') + Path.DirectorySeparatorChar,
-                home[homeRoot.Length..])));
+            return roots;
+        }
+
+        // App Service remaps D:\ to the system drive, so a path can show up with either drive letter.
+        string homeDrive = Path.GetPathRoot(home)?.TrimEnd('\\', '/') ?? "";
+        string systemDrive = getEnvironmentVariable("SystemDrive")?.Trim().TrimEnd('\\', '/') is { Length: > 0 } drive ? drive : "C:";
+        string[] aliases = [LEGACY_DRIVE, systemDrive];
+        if (!aliases.Contains(homeDrive, StringComparer.OrdinalIgnoreCase))
+        {
+            return roots;
+        }
+
+        string relative = home[homeDrive.Length..].TrimStart('\\', '/');
+        foreach (string alias in aliases)
+        {
+            string aliased = PathGuard.NormalizeRoot(Path.Combine(alias + Path.DirectorySeparatorChar, relative));
+            if (!roots.Contains(aliased, StringComparer.OrdinalIgnoreCase))
+            {
+                roots.Add(aliased);
+            }
         }
 
         return roots;
     }
+
+    private const string LEGACY_DRIVE = "D:";
 
     /// <summary>
     /// Whether <paramref name="fullPath"/> is at or below one of <paramref name="sharedRoots"/>.
