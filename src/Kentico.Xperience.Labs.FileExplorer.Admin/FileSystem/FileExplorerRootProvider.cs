@@ -41,8 +41,7 @@ public sealed record StoragePathMapping(
 
 /// <summary>
 /// The CMS.IO provider serving a path: its kind, whether it has a <c>CustomRootPath</c> (e.g. a network share), and its
-/// <c>IsSharedStorage</c> flag (<c>CreateFileSystemStorageProvider(isSharedStorage: true)</c>, or the <c>CMSSharedFileSystem</c>
-/// app setting for the default provider). <c>IsExternalStorage</c> is not used: it is false for every file system provider, UNC
+/// <c>IsSharedStorage</c> flag (e.g. <c>CreateFileSystemStorageProvider(isSharedStorage: true)</c>). <c>IsExternalStorage</c> is not used: it is false for every file system provider, UNC
 /// shares included.
 /// </summary>
 public readonly record struct StorageLocation(StorageProviderKind Provider, bool HasCustomRootPath, bool IsSharedStorage)
@@ -91,20 +90,18 @@ public sealed partial class FileExplorerRootProvider(
     /// </summary>
     public IReadOnlyList<FileExplorerRoot> GetRoots() =>
         BuildRoots(options.CurrentValue, environment.ContentRootPath, environment.WebRootPath, GetStorageMappings(),
-            IsDefaultStorageShared(), AppServiceSharedStorage.Current);
+            AppServiceSharedStorage.Current);
 
     /// <summary>
-    /// <see cref="GetRoots"/> from its inputs. <paramref name="appFilesShared"/>: the default file system provider is marked shared
-    /// (<c>CMSSharedFileSystem</c>), so the content and web roots are the same on every instance.
-    /// <paramref name="sharedFileSystemRoots"/>: folders every instance sees (the App Service content share); local roots below them
-    /// are shared.
+    /// <see cref="GetRoots"/> from its inputs. <paramref name="sharedFileSystemRoots"/>: folders every instance sees (the App Service
+    /// content share); the content root, the web root and local mapped paths below them are shared. Elsewhere the content and web
+    /// roots are instance-local, unless a shared storage mapping on the same folder replaces them.
     /// </summary>
     internal static IReadOnlyList<FileExplorerRoot> BuildRoots(
         FileExplorerOptions current,
         string? contentRootPath,
         string? webRootPath,
         IEnumerable<StoragePathMapping> mappings,
-        bool appFilesShared = false,
         IReadOnlyList<string>? sharedFileSystemRoots = null)
     {
         var entries = ListOptionsMerger.Merge(FileExplorerDefaults.Roots, current.Roots);
@@ -122,7 +119,7 @@ public sealed partial class FileExplorerRootProvider(
             }
 
             string fullPath = PathGuard.NormalizeRoot(path);
-            bool shared = appFilesShared || OnSharedFileSystem(fullPath);
+            bool shared = OnSharedFileSystem(fullPath);
             if (instanceLocal || shared)
             {
                 roots.Add(new FileExplorerRoot(id, label, kind, fullPath, StorageProviderKind.Local, FileSourceKind.System,
@@ -290,22 +287,6 @@ public sealed partial class FileExplorerRootProvider(
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             return new StorageLocation(StorageProviderKind.Custom, false);
-        }
-    }
-
-    /// <summary>
-    /// Whether the default CMS.IO provider (the one serving unmapped application files) is marked shared, from the
-    /// <c>CMSSharedFileSystem</c> app setting. False when it cannot be read.
-    /// </summary>
-    private static bool IsDefaultStorageShared()
-    {
-        try
-        {
-            return StorageHelper.IsSharedStorage(string.Empty);
-        }
-        catch (Exception ex) when (ex is not OutOfMemoryException)
-        {
-            return false;
         }
     }
 

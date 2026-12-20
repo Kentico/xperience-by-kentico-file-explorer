@@ -93,26 +93,37 @@ public class InstanceLocalRootsTests
     }
 
     [Test]
-    public void Shared_App_Files_Are_Not_Instance_Local()
+    public void App_Files_Outside_Shared_File_System_Are_Instance_Local()
     {
-        var roots = FileExplorerRootProvider.BuildRoots(new FileExplorerOptions(), contentRoot, webRoot, [localMapping], appFilesShared: true)
-            .ToDictionary(r => r.Id, r => r.IsInstanceLocal);
+        string otherShare = Path.Combine(Path.GetTempPath(), "fe-share");
 
-        Assert.Multiple(() =>
+        var roots = FileExplorerRootProvider.BuildRoots(new FileExplorerOptions(), contentRoot, webRoot, [localMapping],
+            sharedFileSystemRoots: [otherShare]).ToDictionary(r => r.Id, r => r.IsInstanceLocal);
+
+        Assert.That(roots, Is.EqualTo(new Dictionary<string, bool>
         {
-            Assert.That(roots["content"], Is.False);
-            Assert.That(roots["web"], Is.False);
-            Assert.That(roots["mapped-assets-local"], Is.True);
-        });
+            ["content"] = true,
+            ["web"] = true,
+            ["mapped-assets-local"] = true,
+        }));
     }
 
     [Test]
-    public void Off_Keeps_Shared_App_Files()
+    public void Off_Keeps_App_Files_On_Shared_File_System()
     {
         var roots = FileExplorerRootProvider.BuildRoots(new FileExplorerOptions { InstanceLocalFiles = false }, contentRoot, webRoot,
-            [localMapping], appFilesShared: true);
+            [], sharedFileSystemRoots: [contentRoot]);
 
         Assert.That(roots.Select(r => r.Id), Is.EqualTo(new[] { "content", "web" }));
+    }
+
+    [Test]
+    public void Web_Root_Alone_On_Shared_File_System_Is_Shared()
+    {
+        var roots = FileExplorerRootProvider.BuildRoots(new FileExplorerOptions(), contentRoot, webRoot, [],
+            sharedFileSystemRoots: [webRoot]).ToDictionary(r => r.Id, r => r.IsInstanceLocal);
+
+        Assert.That(roots, Is.EqualTo(new Dictionary<string, bool> { ["content"] = true, ["web"] = false }));
     }
 
     [Test]

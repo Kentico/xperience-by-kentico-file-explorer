@@ -18,8 +18,8 @@ public class FileExplorerOptions
     /// served by the local file system provider without a <c>CustomRootPath</c>. Set <c>false</c> where several instances run
     /// without sticky sessions (e.g. an autoscaled production environment): those roots are then hidden and refused.
     /// Shared storage stays: blob providers, a file system provider with a <c>CustomRootPath</c> (such as a network share) or
-    /// created with <c>isSharedStorage: true</c>, the content and web roots when <c>CMSSharedFileSystem</c> is true, and every local
-    /// root on the Azure App Service <c>%HOME%</c> share (all instances see it, so App Service needs no change here).
+    /// created with <c>isSharedStorage: true</c>, and every local root on the Azure App Service <c>%HOME%</c> share (all instances
+    /// see it, so App Service needs no change here).
     /// </summary>
     public bool InstanceLocalFiles { get; set; } = true;
 

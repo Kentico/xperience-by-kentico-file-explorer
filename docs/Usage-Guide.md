@@ -356,8 +356,6 @@ how Xperience works, and a library cannot pick the instance.
   root, and mapped paths served by the local file system provider without a
   `CustomRootPath` or the shared flag. Mostly `App_Data/AzureTemp`, plus
   anything written locally after scale-out; `App_Data/AzureCache` converges.
-- Application on a share (the app setting `CMSSharedFileSystem: true`): the
-  content and web roots, and unmapped local paths, count as shared.
 - Azure App Service (SaaS and private cloud): every instance sees the same
   `%HOME%` share (`D:\home`, `/home` on Linux), so the content root, web root
   and local paths below it count as shared; `App_Data/AzureTemp` and
@@ -372,7 +370,9 @@ how Xperience works, and a library cannot pick the instance.
 Shared or not comes from CMS.IO `IsSharedStorage` and `CustomRootPath`, not
 `IsExternalStorage`: that one is false for every file system provider, UNC
 shares included. A UNC mapping without a `CustomRootPath` needs
-`isSharedStorage: true` to count as shared.
+`isSharedStorage: true` to count as shared. Outside App Service, the content
+root and web root count as instance-local, even when the application runs from
+a network share; map a folder to shared storage for it to count as shared.
 
 What the page shows (from the Xperience web farm, polled every 10 s while the
 browser tab is visible):
