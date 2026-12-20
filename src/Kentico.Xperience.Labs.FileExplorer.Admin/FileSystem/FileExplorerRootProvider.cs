@@ -28,7 +28,7 @@ public interface IFileExplorerRootProvider
 /// <param name="ProviderLabel">Display name of <paramref name="Provider"/>.</param>
 /// <param name="FullPath">Full path of the registration (virtual for blob storage).</param>
 /// <param name="RootId">ID of the root built from this mapping.</param>
-/// <param name="IsInstanceLocal">Served by the local file system provider without a <c>CustomRootPath</c>.</param>
+/// <param name="IsInstanceLocal">Served by the local file system provider without a <c>CustomRootPath</c> and not marked shared.</param>
 public sealed record StoragePathMapping(
     string RegisteredPath,
     string DisplayPath,
@@ -40,14 +40,36 @@ public sealed record StoragePathMapping(
     bool IsInstanceLocal);
 
 /// <summary>
-/// The CMS.IO provider serving a path: its kind and whether it has a <c>CustomRootPath</c> (e.g. a network share).
+/// The CMS.IO provider serving a path: its kind, whether it has a <c>CustomRootPath</c> (e.g. a network share), and its
+/// <c>IsSharedStorage</c> flag (e.g. <c>CreateFileSystemStorageProvider(isSharedStorage: true)</c>). <c>IsExternalStorage</c> is not used: it is false for every file system provider, UNC
+/// shares included.
 /// </summary>
-public readonly record struct StorageLocation(StorageProviderKind Provider, bool HasCustomRootPath)
+public readonly record struct StorageLocation(StorageProviderKind Provider, bool HasCustomRootPath, bool IsSharedStorage)
 {
     /// <summary>
-    /// Files exist only on this instance: local file system provider reading below the application.
+    /// Not marked shared. Kept for callers built against the two-value version.
     /// </summary>
-    public bool IsInstanceLocal => Provider == StorageProviderKind.Local && !HasCustomRootPath;
+    /// <remarks>Parameter names match the original positional record so named-argument calls keep compiling.</remarks>
+#pragma warning disable IDE1006 // Naming: kept PascalCase for source compatibility with the original positional parameters.
+    public StorageLocation(StorageProviderKind Provider, bool HasCustomRootPath)
+        : this(Provider, HasCustomRootPath, false)
+    {
+    }
+
+    /// <summary>
+    /// Two-value deconstruction, kept for callers built against the two-value version.
+    /// </summary>
+    public void Deconstruct(out StorageProviderKind Provider, out bool HasCustomRootPath)
+    {
+        Provider = this.Provider;
+        HasCustomRootPath = this.HasCustomRootPath;
+    }
+#pragma warning restore IDE1006
+
+    /// <summary>
+    /// Files exist only on this instance: local file system provider reading below the application, not marked shared.
+    /// </summary>
+    public bool IsInstanceLocal => Provider == StorageProviderKind.Local && !HasCustomRootPath && !IsSharedStorage;
 }
 
 public sealed partial class FileExplorerRootProvider(
@@ -67,38 +89,60 @@ public sealed partial class FileExplorerRootProvider(
     /// instance-only roots are left out, so every command refuses them (commands resolve roots from this list).
     /// </summary>
     public IReadOnlyList<FileExplorerRoot> GetRoots() =>
-        BuildRoots(options.CurrentValue, environment.ContentRootPath, environment.WebRootPath, GetStorageMappings());
+        BuildRoots(options.CurrentValue, environment.ContentRootPath, environment.WebRootPath, GetStorageMappings(),
+            AppServiceSharedStorage.Current);
 
     /// <summary>
-    /// <see cref="GetRoots"/> from its inputs.
+    /// <see cref="GetRoots"/> from its inputs. <paramref name="sharedFileSystemRoots"/>: folders every instance sees (the App Service
+    /// content share); the content root, the web root and local mapped paths below them are shared. Elsewhere the content and web
+    /// roots are instance-local, unless a shared storage mapping on the same folder replaces them.
     /// </summary>
     internal static IReadOnlyList<FileExplorerRoot> BuildRoots(
         FileExplorerOptions current,
         string? contentRootPath,
         string? webRootPath,
-        IEnumerable<StoragePathMapping> mappings)
+        IEnumerable<StoragePathMapping> mappings,
+        IReadOnlyList<string>? sharedFileSystemRoots = null)
     {
         var entries = ListOptionsMerger.Merge(FileExplorerDefaults.Roots, current.Roots);
         bool allMapped = entries.Contains(FileExplorerRootTokens.MAPPED_PATHS, StringComparer.OrdinalIgnoreCase);
         bool instanceLocal = current.InstanceLocalFiles;
+        sharedFileSystemRoots ??= [];
+        bool OnSharedFileSystem(string fullPath) => AppServiceSharedStorage.Contains(sharedFileSystemRoots, fullPath);
         var roots = new List<FileExplorerRoot>();
 
-        if (instanceLocal && entries.Contains(FileExplorerRootTokens.CONTENT_ROOT, StringComparer.OrdinalIgnoreCase)
-            && !string.IsNullOrEmpty(contentRootPath))
+        void AddAppFilesRoot(string id, string label, FileExplorerRootKind kind, string? path)
         {
-            roots.Add(new FileExplorerRoot(CONTENT_ROOT_ID, "Content root", FileExplorerRootKind.ContentRoot,
-                PathGuard.NormalizeRoot(contentRootPath), StorageProviderKind.Local, FileSourceKind.System));
+            if (string.IsNullOrEmpty(path))
+            {
+                return;
+            }
+
+            string fullPath = PathGuard.NormalizeRoot(path);
+            bool shared = OnSharedFileSystem(fullPath);
+            if (instanceLocal || shared)
+            {
+                roots.Add(new FileExplorerRoot(id, label, kind, fullPath, StorageProviderKind.Local, FileSourceKind.System,
+                    IsInstanceLocal: !shared));
+            }
         }
 
-        if (instanceLocal && entries.Contains(FileExplorerRootTokens.WEB_ROOT, StringComparer.OrdinalIgnoreCase)
-            && !string.IsNullOrEmpty(webRootPath))
+        if (entries.Contains(FileExplorerRootTokens.CONTENT_ROOT, StringComparer.OrdinalIgnoreCase))
         {
-            roots.Add(new FileExplorerRoot(WEB_ROOT_ID, "Web root", FileExplorerRootKind.WebRoot,
-                PathGuard.NormalizeRoot(webRootPath), StorageProviderKind.Local, FileSourceKind.System));
+            AddAppFilesRoot(CONTENT_ROOT_ID, "Content root", FileExplorerRootKind.ContentRoot, contentRootPath);
         }
 
-        foreach (var mapping in mappings)
+        if (entries.Contains(FileExplorerRootTokens.WEB_ROOT, StringComparer.OrdinalIgnoreCase))
         {
+            AddAppFilesRoot(WEB_ROOT_ID, "Web root", FileExplorerRootKind.WebRoot, webRootPath);
+        }
+
+        foreach (var registered in mappings)
+        {
+            // A local provider reads the physical path itself, so on the shared file system its files are shared.
+            var mapping = registered.IsInstanceLocal && OnSharedFileSystem(registered.FullPath)
+                ? registered with { IsInstanceLocal = false }
+                : registered;
             if (!instanceLocal && mapping.IsInstanceLocal)
             {
                 continue;
@@ -108,7 +152,7 @@ public sealed partial class FileExplorerRootProvider(
 
             // Same folder as an earlier root (e.g. ~/wwwroot = web root): keep one root that carries the registration.
             // A locally served path stays with the application-files root; shared storage (blob, or a file system provider with a
-            // CustomRootPath) wins when configured, because that is what the app reads.
+            // CustomRootPath or marked shared) wins when configured, because that is what the app reads.
             int existing = roots.FindIndex(r => string.Equals(r.FullPath, mapping.FullPath, PathGuard.PathComparison));
             var mappedRoot = new FileExplorerRoot(mapping.RootId, mapping.DisplayPath, FileExplorerRootKind.MappedPath,
                 mapping.FullPath, mapping.Provider, FileSourceKind.CmsIO, mapping.DisplayPath, mapping.PathType, mapping.IsInstanceLocal);
@@ -119,7 +163,7 @@ public sealed partial class FileExplorerRootProvider(
                     roots.Add(mappedRoot);
                 }
             }
-            else if (configured && !mapping.IsInstanceLocal && roots[existing].Kind != FileExplorerRootKind.MappedPath)
+            else if (configured && !registered.IsInstanceLocal && roots[existing].Kind != FileExplorerRootKind.MappedPath)
             {
                 roots[existing] = mappedRoot with { Id = roots[existing].Id, Label = roots[existing].Label };
             }
@@ -230,7 +274,7 @@ public sealed partial class FileExplorerRootProvider(
     public static StorageProviderKind DetectProvider(string fullPath) => InspectStorage(fullPath).Provider;
 
     /// <summary>
-    /// Provider kind and <c>CustomRootPath</c> of the CMS.IO provider serving <paramref name="fullPath"/>.
+    /// Provider kind, <c>CustomRootPath</c> and <c>IsSharedStorage</c> of the CMS.IO provider serving <paramref name="fullPath"/>.
     /// When the provider cannot be read: <see cref="StorageProviderKind.Custom"/> without a custom root.
     /// </summary>
     public static StorageLocation InspectStorage(string fullPath)
@@ -238,7 +282,7 @@ public sealed partial class FileExplorerRootProvider(
         try
         {
             var provider = StorageHelper.GetStorageProvider(fullPath);
-            return new StorageLocation(FromProviderName(provider.Name), provider.HasCustomRootPath);
+            return new StorageLocation(FromProviderName(provider.Name), provider.HasCustomRootPath, provider.IsSharedStorage);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
