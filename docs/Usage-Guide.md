@@ -392,12 +392,16 @@ transitioning. A scaled-in server counts for a few minutes (Xperience marks a
 server not responding after 3 minutes without a ping). Server names come from
 `CMSWebFarmServerName` (or the machine / App Service instance).
 
-On App Service (SaaS included) nothing needs configuring: sticky sessions do
-not matter, because every instance shows the same files.
+When every root is shared (usual on App Service, SaaS included), nothing needs
+configuring: sticky sessions do not matter, because every instance shows the
+same files. With several servers active, the web farm banner shows only when
+a root is instance-local.
 
-Elsewhere (on-premises farms, containers without shared volumes): recommended
-is session affinity for `/admin` (sticky sessions), so an admin stays on one
-instance. Without affinity, hide the instance-local roots in that environment:
+When any root stays instance-local (on-premises farms, containers without
+shared volumes, and on App Service: Local Cache on, the share turned off, or a
+root outside `HOME`): recommended is session affinity for `/admin` (sticky
+sessions), so an admin stays on one instance. Without affinity, hide the
+instance-local roots in that environment:
 
 ```json
 // appsettings.Production.json
